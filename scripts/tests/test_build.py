@@ -641,7 +641,7 @@ class BoardMenuTests(unittest.TestCase):
             "NULLLAB-AI-VOX3",
             "StopWatch",
             "electronBot",
-            "ottoRobot",
+            "drzobot",
         ):
             self.assertNotIn(stale_label, choice)
 
@@ -1520,17 +1520,17 @@ class BuildOptionTests(unittest.TestCase):
 
     def test_nothrow_camera_constructor_exposes_mirror_options(self):
         config = json.loads(
-            (ROOT / "main/boards/otto-robot/config.json").read_text(encoding="utf-8")
+            (ROOT / "main/boards/drzobot/config.json").read_text(encoding="utf-8")
         )
         build_config = config["builds"][0]
         board_config = build._resolve_board_config(
-            "otto-robot",
+            "drzobot",
             config["target"],
             build_config["sdkconfig_append"],
             variant_name=build_config["name"],
         )
         definitions = build._build_option_definitions(
-            "otto-robot",
+            "drzobot",
             config["target"],
             board_config,
             build_config,

@@ -62,12 +62,12 @@ class CiSelectionTests(unittest.TestCase):
         self.assertGreater(len(selected), 1)
 
     def test_mixed_changes_preserve_nonrepresentative_boards_in_either_order(self):
-        paths = ["main/application.cc", "main/boards/otto-robot/config.h"]
+        paths = ["main/application.cc", "main/boards/drzobot/config.h"]
         for changes in (paths, list(reversed(paths))):
             with self.subTest(changes=changes):
                 selected = build._select_variants_for_changes(self.variants, changes)
                 self.assertEqual(len(selected), 19)
-                self.assertIn("otto-robot", {v["board"] for v in selected})
+                self.assertIn("drzobot", {v["board"] for v in selected})
 
     def test_representative_board_changes_do_not_duplicate_default_build(self):
         selected = build._select_variants_for_changes(

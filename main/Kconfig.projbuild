@@ -443,7 +443,7 @@ choice BOARD_TYPE
         bool "NullLab AI Vox V3"
         depends on IDF_TARGET_ESP32S3
     config BOARD_TYPE_OTTO_ROBOT
-        bool "Otto Robot"
+        bool "Drzobot"
         depends on IDF_TARGET_ESP32S3
     config BOARD_TYPE_QUANDONG_S3_DEV_2_8_LCD
         bool "Quandong ESP32-S3 2.8-inch SPI LCD (全动 2.8寸)"

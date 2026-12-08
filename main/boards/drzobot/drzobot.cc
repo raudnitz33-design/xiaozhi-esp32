@@ -18,17 +18,17 @@
 #include "lamp_controller.h"
 #include "led/single_led.h"
 #include "mcp_server.h"
-#include "otto_emoji_display.h"
+#include "drzobot_emoji_display.h"
 #include "power_manager.h"
 #include "system_reset.h"
 #include "websocket_control_server.h"
 #include "wifi_board.h"
 
-#define TAG "OttoRobot"
+#define TAG "Drzobot"
 
-extern void InitializeOttoController(const HardwareConfig& hw_config);
+extern void InitializeDrzobotController(const HardwareConfig& hw_config);
 
-class OttoRobot : public WifiBoard {
+class Drzobot : public WifiBoard {
 private:
     LcdDisplay* display_;
     PowerManager* power_manager_;
@@ -40,7 +40,7 @@ private:
     Camera* camera_;
     bool is_camera_board_;
     bool has_camera_;
-    OttoCameraType camera_type_;
+    DrzobotCameraType camera_type_;
 
     bool DetectHardwareVersion() {
         constexpr gpio_num_t kDetectGpio15 = GPIO_NUM_15;
@@ -83,7 +83,7 @@ private:
     bool DetectGc2145Camera(uint16_t& detected_pid) {
         i2c_device_config_t dev_cfg = {
             .dev_addr_length = I2C_ADDR_BIT_LEN_7,
-            .device_address = OTTO_GC2145_SCCB_ADDR,
+            .device_address = DRZOBOT_GC2145_SCCB_ADDR,
             .scl_speed_hz = 100000,
         };
         i2c_master_dev_handle_t dev_handle = nullptr;
@@ -111,7 +111,7 @@ private:
                 i2c_master_transmit_receive(dev_handle, &reg_low, 1, &pid_low, 1, 200) == ESP_OK) {
                 uint16_t pid = (pid_high << 8) | pid_low;
                 ESP_LOGD(TAG, "GC2145 探测 PID=0x%04X", pid);
-                if (pid == OTTO_GC2145_PID) {
+                if (pid == DRZOBOT_GC2145_PID) {
                     detected_pid = pid;
                     found = true;
                 }
@@ -192,7 +192,7 @@ private:
                 ret = i2c_master_transmit_receive(dev_handle, &reg_addr_8bit, 1, data, 2, 200);
                 if (ret == ESP_OK && (data[0] != 0 || data[1] != 0)) {
                     uint16_t pid = (data[0] << 8) | data[1];
-                    if (pid == OTTO_OV2640_PID_1 || pid == OTTO_OV2640_PID_2) {
+                    if (pid == DRZOBOT_OV2640_PID_1 || pid == DRZOBOT_OV2640_PID_2) {
                         detected_pid = pid;
                         ESP_LOGI(TAG, "检测到摄像头 (OV2640方式) PID=0x%04X (地址=0x%02X)",
                                  detected_pid, addr);
@@ -215,7 +215,7 @@ private:
                     if (ret == ESP_OK) {
                         uint16_t pid = (pid_high << 8) | pid_low;
                         if (pid != 0) {
-                            if (pid == OTTO_OV3660_PID) {
+                            if (pid == DRZOBOT_OV3660_PID) {
                                 detected_pid = pid;
                                 ESP_LOGI(TAG, "检测到摄像头 (OV3660方式) PID=0x%04X (地址=0x%02X)",
                                          detected_pid, addr);
@@ -252,20 +252,20 @@ private:
             i2c_del_master_bus(i2c_bus_);
             i2c_bus_ = nullptr;
             ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL, 0);
-            camera_type_ = OTTO_CAMERA_NONE;
+            camera_type_ = DRZOBOT_CAMERA_NONE;
         } else {
             // 根据 PID 判断摄像头类型
-            if (detected_pid == OTTO_OV2640_PID_1 || detected_pid == OTTO_OV2640_PID_2) {
-                camera_type_ = OTTO_CAMERA_OV2640;
+            if (detected_pid == DRZOBOT_OV2640_PID_1 || detected_pid == DRZOBOT_OV2640_PID_2) {
+                camera_type_ = DRZOBOT_CAMERA_OV2640;
                 ESP_LOGI(TAG, "摄像头类型: OV2640 (PID=0x%04X)", detected_pid);
-            } else if (detected_pid == OTTO_OV3660_PID) {
-                camera_type_ = OTTO_CAMERA_OV3660;
+            } else if (detected_pid == DRZOBOT_OV3660_PID) {
+                camera_type_ = DRZOBOT_CAMERA_OV3660;
                 ESP_LOGI(TAG, "摄像头类型: OV3660 (PID=0x%04X)", detected_pid);
-            } else if (detected_pid == OTTO_GC2145_PID) {
-                camera_type_ = OTTO_CAMERA_GC2145;
+            } else if (detected_pid == DRZOBOT_GC2145_PID) {
+                camera_type_ = DRZOBOT_CAMERA_GC2145;
                 ESP_LOGI(TAG, "摄像头类型: GC2145 (PID=0x%04X)", detected_pid);
             } else {
-                camera_type_ = OTTO_CAMERA_UNKNOWN;
+                camera_type_ = DRZOBOT_CAMERA_UNKNOWN;
                 ESP_LOGW(TAG, "未知摄像头类型，PID=0x%04X", detected_pid);
             }
         }
@@ -315,7 +315,7 @@ private:
         esp_lcd_panel_swap_xy(panel, DISPLAY_SWAP_XY);
         esp_lcd_panel_mirror(panel, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y);
 
-        display_ = new OttoEmojiDisplay(panel_io, panel, DISPLAY_WIDTH, DISPLAY_HEIGHT,
+        display_ = new DrzobotEmojiDisplay(panel_io, panel, DISPLAY_WIDTH, DISPLAY_HEIGHT,
                                         DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y, DISPLAY_MIRROR_X,
                                         DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
     }
@@ -331,12 +331,12 @@ private:
         });
     }
 
-    void InitializeOttoController() { ::InitializeOttoController(hw_config_); }
+    void InitializeDrzobotController() { ::InitializeDrzobotController(hw_config_); }
 
 public:
     const HardwareConfig& GetHardwareConfig() const { return hw_config_; }
 
-    OttoCameraType GetCameraType() const { return camera_type_; }
+    DrzobotCameraType GetCameraType() const { return camera_type_; }
 
 private:
     void InitializeWebSocketControlServer() {
@@ -395,10 +395,10 @@ private:
         config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
 
         camera_ = new (std::nothrow) Esp32Camera(config);
-        if (camera_ != nullptr && camera_type_ == OTTO_CAMERA_GC2145) {
+        if (camera_ != nullptr && camera_type_ == DRZOBOT_CAMERA_GC2145) {
             // The GC2145 module is mounted 180 degrees relative to the OV sensors.
             // Undo the board-wide hmirror/vflip for this sensor only. Preview
-            // rotation is shared by all Otto camera modules (see OttoEmojiDisplay).
+            // rotation is shared by all Drzobot camera modules (see DrzobotEmojiDisplay).
             camera_->SetHMirror(false);
             camera_->SetVFlip(false);
             ESP_LOGI(TAG, "GC2145 orientation corrected (hmirror=0, vflip=0)");
@@ -422,27 +422,27 @@ private:
     }
 
 public:
-    OttoRobot()
+    Drzobot()
         : boot_button_(BOOT_BUTTON_GPIO),
           audio_codec_(nullptr),
           i2c_bus_(nullptr),
           camera_(nullptr),
           is_camera_board_(false),
           has_camera_(false),
-          camera_type_(OTTO_CAMERA_NONE) {
-#if OTTO_HARDWARE_VERSION == OTTO_VERSION_AUTO
+          camera_type_(DRZOBOT_CAMERA_NONE) {
+#if DRZOBOT_HARDWARE_VERSION == DRZOBOT_VERSION_AUTO
         // GPIO15/GPIO16 在摄像头版上有外部上拉；无摄像头版由内部弱下拉保持为低。
         is_camera_board_ = DetectHardwareVersion();
         ESP_LOGI(TAG, "自动检测硬件版本: %s", is_camera_board_ ? "摄像头版" : "无摄像头版");
-#elif OTTO_HARDWARE_VERSION == OTTO_VERSION_CAMERA
+#elif DRZOBOT_HARDWARE_VERSION == DRZOBOT_VERSION_CAMERA
         is_camera_board_ = true;
         ESP_LOGI(TAG, "强制使用摄像头版本配置");
-#elif OTTO_HARDWARE_VERSION == OTTO_VERSION_NO_CAMERA
+#elif DRZOBOT_HARDWARE_VERSION == DRZOBOT_VERSION_NO_CAMERA
         is_camera_board_ = false;
         ESP_LOGI(TAG, "强制使用无摄像头版本配置");
 #else
 #error \
-    "OTTO_HARDWARE_VERSION 设置无效，请使用 OTTO_VERSION_AUTO, OTTO_VERSION_CAMERA 或 OTTO_VERSION_NO_CAMERA"
+    "DRZOBOT_HARDWARE_VERSION 设置无效，请使用 DRZOBOT_VERSION_AUTO, DRZOBOT_VERSION_CAMERA 或 DRZOBOT_VERSION_NO_CAMERA"
 #endif
 
         if (is_camera_board_)
@@ -469,7 +469,7 @@ public:
             }
         }
 
-        InitializeOttoController();
+        InitializeDrzobotController();
         ws_control_server_ = nullptr;
         GetBacklight()->RestoreBrightness();
     }
@@ -497,4 +497,4 @@ public:
     virtual Camera* GetCamera() override { return has_camera_ ? camera_ : nullptr; }
 };
 
-DECLARE_BOARD(OttoRobot);
+DECLARE_BOARD(Drzobot);

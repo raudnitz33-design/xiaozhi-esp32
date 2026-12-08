@@ -1,4 +1,4 @@
-#include "otto_movements.h"
+#include "drzobot_movements.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,7 +6,7 @@
 #include "freertos/idf_additions.h"
 #include "oscillator.h"
 
-static const char* TAG = "OttoMovements";
+static const char* TAG = "DrzobotMovements";
 
 #define HAND_HOME_POSITION 45
 
@@ -17,8 +17,8 @@ float EaseOutCubic(float t) {
 }
 }  // namespace
 
-Otto::Otto() {
-    is_otto_resting_ = false;
+Drzobot::Drzobot() {
+    is_drzobot_resting_ = false;
     has_hands_ = false;
     // 初始化所有舵机管脚为-1（未连接）
     for (int i = 0; i < SERVO_COUNT; i++) {
@@ -27,7 +27,7 @@ Otto::Otto() {
     }
 }
 
-Otto::~Otto() {
+Drzobot::~Drzobot() {
     DetachServos();
 }
 
@@ -35,7 +35,7 @@ unsigned long IRAM_ATTR millis() {
     return (unsigned long)(esp_timer_get_time() / 1000ULL);
 }
 
-void Otto::Init(int left_leg, int right_leg, int left_foot, int right_foot, int left_hand,
+void Drzobot::Init(int left_leg, int right_leg, int left_foot, int right_foot, int left_hand,
                 int right_hand) {
     servo_pins_[LEFT_LEG] = left_leg;
     servo_pins_[RIGHT_LEG] = right_leg;
@@ -48,13 +48,13 @@ void Otto::Init(int left_leg, int right_leg, int left_foot, int right_foot, int 
     has_hands_ = (left_hand != -1 && right_hand != -1);
 
     AttachServos();
-    is_otto_resting_ = false;
+    is_drzobot_resting_ = false;
 }
 
 ///////////////////////////////////////////////////////////////////
 //-- ATTACH & DETACH FUNCTIONS ----------------------------------//
 ///////////////////////////////////////////////////////////////////
-void Otto::AttachServos() {
+void Drzobot::AttachServos() {
     for (int i = 0; i < SERVO_COUNT; i++) {
         if (servo_pins_[i] != -1) {
             servo_[i].Attach(servo_pins_[i]);
@@ -62,7 +62,7 @@ void Otto::AttachServos() {
     }
 }
 
-void Otto::DetachServos() {
+void Drzobot::DetachServos() {
     for (int i = 0; i < SERVO_COUNT; i++) {
         if (servo_pins_[i] != -1) {
             servo_[i].Detach();
@@ -73,7 +73,7 @@ void Otto::DetachServos() {
 ///////////////////////////////////////////////////////////////////
 //-- OSCILLATORS TRIMS ------------------------------------------//
 ///////////////////////////////////////////////////////////////////
-void Otto::SetTrims(int left_leg, int right_leg, int left_foot, int right_foot, int left_hand,
+void Drzobot::SetTrims(int left_leg, int right_leg, int left_foot, int right_foot, int left_hand,
                     int right_hand) {
     servo_trim_[LEFT_LEG] = left_leg;
     servo_trim_[RIGHT_LEG] = right_leg;
@@ -95,7 +95,7 @@ void Otto::SetTrims(int left_leg, int right_leg, int left_foot, int right_foot, 
 ///////////////////////////////////////////////////////////////////
 //-- BASIC MOTION FUNCTIONS -------------------------------------//
 ///////////////////////////////////////////////////////////////////
-void Otto::MoveServos(int time, int servo_target[]) {
+void Drzobot::MoveServos(int time, int servo_target[]) {
     if (GetRestState() == true) {
         SetRestState(false);
     }
@@ -136,7 +136,7 @@ void Otto::MoveServos(int time, int servo_target[]) {
     }
 }
 
-void Otto::MoveSingle(int position, int servo_number) {
+void Drzobot::MoveSingle(int position, int servo_number) {
     if (position > 180)
         position = 90;
     if (position < 0)
@@ -151,7 +151,7 @@ void Otto::MoveSingle(int position, int servo_number) {
     }
 }
 
-void Otto::OscillateServos(int amplitude[SERVO_COUNT], int offset[SERVO_COUNT], int period,
+void Drzobot::OscillateServos(int amplitude[SERVO_COUNT], int offset[SERVO_COUNT], int period,
                            double phase_diff[SERVO_COUNT], float cycle = 1) {
     for (int i = 0; i < SERVO_COUNT; i++) {
         if (servo_pins_[i] != -1) {
@@ -176,7 +176,7 @@ void Otto::OscillateServos(int amplitude[SERVO_COUNT], int offset[SERVO_COUNT], 
     vTaskDelay(pdMS_TO_TICKS(10));
 }
 
-void Otto::Execute(int amplitude[SERVO_COUNT], int offset[SERVO_COUNT], int period,
+void Drzobot::Execute(int amplitude[SERVO_COUNT], int offset[SERVO_COUNT], int period,
                    double phase_diff[SERVO_COUNT], float steps = 1.0) {
     if (GetRestState() == true) {
         SetRestState(false);
@@ -203,7 +203,7 @@ void Otto::Execute(int amplitude[SERVO_COUNT], int offset[SERVO_COUNT], int peri
 //--    phase_diff: 相位差数组（弧度）
 //--    steps: 步数/周期数（可为小数）
 //---------------------------------------------------------
-void Otto::Execute2(int amplitude[SERVO_COUNT], int center_angle[SERVO_COUNT], int period,
+void Drzobot::Execute2(int amplitude[SERVO_COUNT], int center_angle[SERVO_COUNT], int period,
                     double phase_diff[SERVO_COUNT], float steps = 1.0) {
     if (GetRestState() == true) {
         SetRestState(false);
@@ -228,10 +228,10 @@ void Otto::Execute2(int amplitude[SERVO_COUNT], int center_angle[SERVO_COUNT], i
 }
 
 ///////////////////////////////////////////////////////////////////
-//-- HOME = Otto at rest position -------------------------------//
+//-- HOME = Drzobot at rest position -------------------------------//
 ///////////////////////////////////////////////////////////////////
-void Otto::Home(bool hands_down) {
-    if (is_otto_resting_ == false) {  // Go to rest position only if necessary
+void Drzobot::Home(bool hands_down) {
+    if (is_drzobot_resting_ == false) {  // Go to rest position only if necessary
         // 为所有舵机准备初始位置值
         int homes[SERVO_COUNT];
         int max_delta = 0;
@@ -261,29 +261,29 @@ void Otto::Home(bool hands_down) {
         // 位移越大，归位时间越长，避免末端“急刹车”感
         int home_time = std::clamp(500 + max_delta * 9, 500, 1700);
         MoveServos(home_time, homes);
-        is_otto_resting_ = true;
+        is_drzobot_resting_ = true;
     }
 
     vTaskDelay(pdMS_TO_TICKS(200));
 }
 
-bool Otto::GetRestState() {
-    return is_otto_resting_;
+bool Drzobot::GetRestState() {
+    return is_drzobot_resting_;
 }
 
-void Otto::SetRestState(bool state) {
-    is_otto_resting_ = state;
+void Drzobot::SetRestState(bool state) {
+    is_drzobot_resting_ = state;
 }
 
 ///////////////////////////////////////////////////////////////////
 //-- PREDETERMINED MOTION SEQUENCES -----------------------------//
 ///////////////////////////////////////////////////////////////////
-//-- Otto movement: Jump
+//-- Drzobot movement: Jump
 //--  Parameters:
 //--    steps: Number of steps
 //--    T: Period
 //---------------------------------------------------------
-void Otto::Jump(float steps, int period) {
+void Drzobot::Jump(float steps, int period) {
     int up[SERVO_COUNT] = {90, 90, 150, 30, HAND_HOME_POSITION, 180 - HAND_HOME_POSITION};
     MoveServos(period, up);
     int down[SERVO_COUNT] = {90, 90, 90, 90, HAND_HOME_POSITION, 180 - HAND_HOME_POSITION};
@@ -291,14 +291,14 @@ void Otto::Jump(float steps, int period) {
 }
 
 //---------------------------------------------------------
-//-- Otto gait: Walking  (forward or backward)
+//-- Drzobot gait: Walking  (forward or backward)
 //--  Parameters:
 //--    * steps:  Number of steps
 //--    * T : Period
 //--    * Dir: Direction: FORWARD / BACKWARD
 //--    * amount: 手部摆动幅度, 0表示不摆动
 //---------------------------------------------------------
-void Otto::Walk(float steps, int period, int dir, int amount) {
+void Drzobot::Walk(float steps, int period, int dir, int amount) {
     //-- Oscillator parameters for walking
     //-- Hip sevos are in phase
     //-- Feet servos are in phase
@@ -329,15 +329,15 @@ void Otto::Walk(float steps, int period, int dir, int amount) {
 }
 
 //---------------------------------------------------------
-//-- Otto gait: Turning (left or right)
+//-- Drzobot gait: Turning (left or right)
 //--  Parameters:
 //--   * Steps: Number of steps
 //--   * T: Period
 //--   * Dir: Direction: LEFT / RIGHT
 //--   * amount: 手部摆动幅度, 0表示不摆动
 //---------------------------------------------------------
-void Otto::Turn(float steps, int period, int dir, int amount) {
-    //-- Same coordination than for walking (see Otto::walk)
+void Drzobot::Turn(float steps, int period, int dir, int amount) {
+    //-- Same coordination than for walking (see Drzobot::walk)
     //-- The Amplitudes of the hip's oscillators are not igual
     //-- When the right hip servo amplitude is higher, the steps taken by
     //--   the right leg are bigger than the left. So, the robot describes an
@@ -373,13 +373,13 @@ void Otto::Turn(float steps, int period, int dir, int amount) {
 }
 
 //---------------------------------------------------------
-//-- Otto gait: Lateral bend
+//-- Drzobot gait: Lateral bend
 //--  Parameters:
 //--    steps: Number of bends
 //--    T: Period of one bend
 //--    dir: RIGHT=Right bend LEFT=Left bend
 //---------------------------------------------------------
-void Otto::Bend(int steps, int period, int dir) {
+void Drzobot::Bend(int steps, int period, int dir) {
     // Parameters of all the movements. Default: Left bend
     int bend1[SERVO_COUNT] = {90, 90, 62, 35, HAND_HOME_POSITION, 180 - HAND_HOME_POSITION};
     int bend2[SERVO_COUNT] = {90, 90, 62, 105, HAND_HOME_POSITION, 180 - HAND_HOME_POSITION};
@@ -390,7 +390,7 @@ void Otto::Bend(int steps, int period, int dir) {
     // Changes in the parameters if right direction is chosen
     if (dir == -1) {
         bend1[2] = 180 - 35;
-        bend1[3] = 180 - 60;  // Not 65. Otto is unbalanced
+        bend1[3] = 180 - 60;  // Not 65. Drzobot is unbalanced
         bend2[2] = 180 - 105;
         bend2[3] = 180 - 60;
     }
@@ -408,13 +408,13 @@ void Otto::Bend(int steps, int period, int dir) {
 }
 
 //---------------------------------------------------------
-//-- Otto gait: Shake a leg
+//-- Drzobot gait: Shake a leg
 //--  Parameters:
 //--    steps: Number of shakes
 //--    T: Period of one shake
 //--    dir: RIGHT=Right leg LEFT=Left leg
 //---------------------------------------------------------
-void Otto::ShakeLeg(int steps, int period, int dir) {
+void Drzobot::ShakeLeg(int steps, int period, int dir) {
     // This variable change the amount of shakes
     int numberLegMoves = 2;
 
@@ -457,22 +457,22 @@ void Otto::ShakeLeg(int steps, int period, int dir) {
 }
 
 //---------------------------------------------------------
-//-- Otto movement: Sit (坐下)
+//-- Drzobot movement: Sit (坐下)
 //---------------------------------------------------------
-void Otto::Sit() {
+void Drzobot::Sit() {
     int target[SERVO_COUNT] = {120, 60, 0, 180, 45, 135};
     MoveServos(600, target);
 }
 
 //---------------------------------------------------------
-//-- Otto movement: up & down
+//-- Drzobot movement: up & down
 //--  Parameters:
 //--    * steps: Number of jumps
 //--    * T: Period
 //--    * h: Jump height: SMALL / MEDIUM / BIG
 //--              (or a number in degrees 0 - 90)
 //---------------------------------------------------------
-void Otto::UpDown(float steps, int period, int height) {
+void Drzobot::UpDown(float steps, int period, int height) {
     //-- Both feet are 180 degrees out of phase
     //-- Feet amplitude and offset are the same
     //-- Initial phase for the right foot is -90, so that it starts
@@ -486,13 +486,13 @@ void Otto::UpDown(float steps, int period, int height) {
 }
 
 //---------------------------------------------------------
-//-- Otto movement: swinging side to side
+//-- Drzobot movement: swinging side to side
 //--  Parameters:
 //--     steps: Number of steps
 //--     T : Period
 //--     h : Amount of swing (from 0 to 50 aprox)
 //---------------------------------------------------------
-void Otto::Swing(float steps, int period, int height) {
+void Drzobot::Swing(float steps, int period, int height) {
     //-- Both feets are in phase. The offset is half the amplitude
     //-- It causes the robot to swing from side to side
     int A[SERVO_COUNT] = {0, 0, height, height, 0, 0};
@@ -505,13 +505,13 @@ void Otto::Swing(float steps, int period, int height) {
 }
 
 //---------------------------------------------------------
-//-- Otto movement: swinging side to side without touching the floor with the heel
+//-- Drzobot movement: swinging side to side without touching the floor with the heel
 //--  Parameters:
 //--     steps: Number of steps
 //--     T : Period
 //--     h : Amount of swing (from 0 to 50 aprox)
 //---------------------------------------------------------
-void Otto::TiptoeSwing(float steps, int period, int height) {
+void Drzobot::TiptoeSwing(float steps, int period, int height) {
     //-- Both feets are in phase. The offset is not half the amplitude in order to tiptoe
     //-- It causes the robot to swing from side to side
     int A[SERVO_COUNT] = {0, 0, height, height, 0, 0};
@@ -523,13 +523,13 @@ void Otto::TiptoeSwing(float steps, int period, int height) {
 }
 
 //---------------------------------------------------------
-//-- Otto gait: Jitter
+//-- Drzobot gait: Jitter
 //--  Parameters:
 //--    steps: Number of jitters
 //--    T: Period of one jitter
 //--    h: height (Values between 5 - 25)
 //---------------------------------------------------------
-void Otto::Jitter(float steps, int period, int height) {
+void Drzobot::Jitter(float steps, int period, int height) {
     //-- Both feet are 180 degrees out of phase
     //-- Feet amplitude and offset are the same
     //-- Initial phase for the right foot is -90, so that it starts
@@ -545,13 +545,13 @@ void Otto::Jitter(float steps, int period, int height) {
 }
 
 //---------------------------------------------------------
-//-- Otto gait: Ascending & turn (Jitter while up&down)
+//-- Drzobot gait: Ascending & turn (Jitter while up&down)
 //--  Parameters:
 //--    steps: Number of bends
 //--    T: Period of one bend
 //--    h: height (Values between 5 - 15)
 //---------------------------------------------------------
-void Otto::AscendingTurn(float steps, int period, int height) {
+void Drzobot::AscendingTurn(float steps, int period, int height) {
     //-- Both feet and legs are 180 degrees out of phase
     //-- Initial phase for the right foot is -90, so that it starts
     //--   in one extreme position (not in the middle)
@@ -567,19 +567,19 @@ void Otto::AscendingTurn(float steps, int period, int height) {
 }
 
 //---------------------------------------------------------
-//-- Otto gait: Moonwalker. Otto moves like Michael Jackson
+//-- Drzobot gait: Moonwalker. Drzobot moves like Michael Jackson
 //--  Parameters:
 //--    Steps: Number of steps
 //--    T: Period
 //--    h: Height. Typical valures between 15 and 40
 //--    dir: Direction: LEFT / RIGHT
 //---------------------------------------------------------
-void Otto::Moonwalker(float steps, int period, int height, int dir) {
+void Drzobot::Moonwalker(float steps, int period, int height, int dir) {
     //-- This motion is similar to that of the caterpillar robots: A travelling
     //-- wave moving from one side to another
-    //-- The two Otto's feet are equivalent to a minimal configuration. It is known
+    //-- The two Drzobot's feet are equivalent to a minimal configuration. It is known
     //-- that 2 servos can move like a worm if they are 120 degrees out of phase
-    //-- In the example of Otto, the two feet are mirrored so that we have:
+    //-- In the example of Drzobot, the two feet are mirrored so that we have:
     //--    180 - 120 = 60 degrees. The actual phase difference given to the oscillators
     //--  is 60 degrees.
     //--  Both amplitudes are equal. The offset is half the amplitud plus a little bit of
@@ -596,14 +596,14 @@ void Otto::Moonwalker(float steps, int period, int height, int dir) {
 }
 
 //----------------------------------------------------------
-//-- Otto gait: Crusaito. A mixture between moonwalker and walk
+//-- Drzobot gait: Crusaito. A mixture between moonwalker and walk
 //--   Parameters:
 //--     steps: Number of steps
 //--     T: Period
 //--     h: height (Values between 20 - 50)
 //--     dir:  Direction: LEFT / RIGHT
 //-----------------------------------------------------------
-void Otto::Crusaito(float steps, int period, int height, int dir) {
+void Drzobot::Crusaito(float steps, int period, int height, int dir) {
     int A[SERVO_COUNT] = {25, 25, height, height, 0, 0};
     int O[SERVO_COUNT] = {
         0, 0, height / 2 + 4, -height / 2 - 4, HAND_HOME_POSITION, 180 - HAND_HOME_POSITION};
@@ -614,14 +614,14 @@ void Otto::Crusaito(float steps, int period, int height, int dir) {
 }
 
 //---------------------------------------------------------
-//-- Otto gait: Flapping
+//-- Drzobot gait: Flapping
 //--  Parameters:
 //--    steps: Number of steps
 //--    T: Period
 //--    h: height (Values between 10 - 30)
 //--    dir: direction: FOREWARD, BACKWARD
 //---------------------------------------------------------
-void Otto::Flapping(float steps, int period, int height, int dir) {
+void Drzobot::Flapping(float steps, int period, int height, int dir) {
     int A[SERVO_COUNT] = {12, 12, height, height, 0, 0};
     int O[SERVO_COUNT] = {
         0, 0, height - 10, -height + 10, HAND_HOME_POSITION, 180 - HAND_HOME_POSITION};
@@ -633,13 +633,13 @@ void Otto::Flapping(float steps, int period, int height, int dir) {
 }
 
 //---------------------------------------------------------
-//-- Otto gait: WhirlwindLeg (旋风腿)
+//-- Drzobot gait: WhirlwindLeg (旋风腿)
 //--   Parameters:
 //--     steps: Number of steps
 //--     period: Period (建议100-800毫秒)
 //--     amplitude: amplitude (Values between 20 - 40)
 //---------------------------------------------------------
-void Otto::WhirlwindLeg(float steps, int period, int amplitude) {
+void Drzobot::WhirlwindLeg(float steps, int period, int amplitude) {
 
 
     int target[SERVO_COUNT] = {90, 90, 180, 90, 45, 20};
@@ -661,7 +661,7 @@ void Otto::WhirlwindLeg(float steps, int period, int amplitude) {
 //--    period: 动作时间
 //--    dir: 方向 1=左手, -1=右手, 0=双手
 //---------------------------------------------------------
-void Otto::HandsUp(int period, int dir) {
+void Drzobot::HandsUp(int period, int dir) {
     if (!has_hands_) {
         return;
     }
@@ -688,7 +688,7 @@ void Otto::HandsUp(int period, int dir) {
 //--    period: 动作时间
 //--    dir: 方向 1=左手, -1=右手, 0=双手
 //---------------------------------------------------------
-void Otto::HandsDown(int period, int dir) {
+void Drzobot::HandsDown(int period, int dir) {
     if (!has_hands_) {
         return;
     }
@@ -709,7 +709,7 @@ void Otto::HandsDown(int period, int dir) {
 //--  Parameters:
 //--  dir: 方向 LEFT/RIGHT/BOTH
 //---------------------------------------------------------
-void Otto::HandWave(int dir) {
+void Drzobot::HandWave(int dir) {
     if (!has_hands_) {
         return;
     }
@@ -741,7 +741,7 @@ void Otto::HandWave(int dir) {
 //--    period: 动作周期（毫秒）
 //--    amplitude: 振荡幅度（度）
 //---------------------------------------------------------
-void Otto::Windmill(float steps, int period, int amplitude) {
+void Drzobot::Windmill(float steps, int period, int amplitude) {
     if (!has_hands_) {
         return;
     }
@@ -759,7 +759,7 @@ void Otto::Windmill(float steps, int period, int amplitude) {
 //--    period: 动作周期（毫秒），数值越小速度越快
 //--    amplitude: 振荡幅度（度）
 //---------------------------------------------------------
-void Otto::Takeoff(float steps, int period, int amplitude) {
+void Drzobot::Takeoff(float steps, int period, int amplitude) {
     if (!has_hands_) {
         return;
     }
@@ -779,7 +779,7 @@ void Otto::Takeoff(float steps, int period, int amplitude) {
 //--    period: 动作周期（毫秒）
 //--    amplitude: 振荡幅度（度）
 //---------------------------------------------------------
-void Otto::Fitness(float steps, int period, int amplitude) {
+void Drzobot::Fitness(float steps, int period, int amplitude) {
     if (!has_hands_) {
         return;
     }
@@ -802,7 +802,7 @@ void Otto::Fitness(float steps, int period, int amplitude) {
 //--    dir: 方向 LEFT=左手, RIGHT=右手
 //--    steps: 动作次数
 //---------------------------------------------------------
-void Otto::Greeting(int dir, float steps) {
+void Drzobot::Greeting(int dir, float steps) {
     if (!has_hands_) {
         return;
     }
@@ -831,7 +831,7 @@ void Otto::Greeting(int dir, float steps) {
 //--    dir: 方向 LEFT=左手, RIGHT=右手
 //--    steps: 动作次数
 //---------------------------------------------------------
-void Otto::Shy(int dir, float steps) {
+void Drzobot::Shy(int dir, float steps) {
     if (!has_hands_) {
         return;
     }
@@ -857,7 +857,7 @@ void Otto::Shy(int dir, float steps) {
 //---------------------------------------------------------
 //-- 手部动作: 广播体操
 //---------------------------------------------------------
-void Otto::RadioCalisthenics() {
+void Drzobot::RadioCalisthenics() {
     if (!has_hands_) {
         return;
     }
@@ -889,7 +889,7 @@ void Otto::RadioCalisthenics() {
 //---------------------------------------------------------
 //-- 手部动作: 爱的魔力转圈圈
 //---------------------------------------------------------
-void Otto::MagicCircle() {
+void Drzobot::MagicCircle() {
     if (!has_hands_) {
         return;
     }
@@ -904,7 +904,7 @@ void Otto::MagicCircle() {
 //---------------------------------------------------------
 //-- 展示动作：串联多个动作展示
 //---------------------------------------------------------
-void Otto::Showcase() {
+void Drzobot::Showcase() {
     if (GetRestState() == true) {
         SetRestState(false);
     }
@@ -949,7 +949,7 @@ void Otto::Showcase() {
     Walk(3, 1000, BACKWARD, 50);
 }
 
-void Otto::EnableServoLimit(int diff_limit) {
+void Drzobot::EnableServoLimit(int diff_limit) {
     for (int i = 0; i < SERVO_COUNT; i++) {
         if (servo_pins_[i] != -1) {
             servo_[i].SetLimiter(diff_limit);
@@ -957,7 +957,7 @@ void Otto::EnableServoLimit(int diff_limit) {
     }
 }
 
-void Otto::DisableServoLimit() {
+void Drzobot::DisableServoLimit() {
     for (int i = 0; i < SERVO_COUNT; i++) {
         if (servo_pins_[i] != -1) {
             servo_[i].DisableLimiter();

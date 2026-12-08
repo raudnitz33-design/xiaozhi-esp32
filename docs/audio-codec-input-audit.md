@@ -176,7 +176,7 @@ Box Lite 的共享参考缓冲及读写位置没有并发保护，采集错误�
 | [nologo/xingzhi-cube-1.54tft-wifi](../main/boards/nologo/xingzhi-cube-1.54tft-wifi/) | `NoAudioCodecSimplex` → M |
 | [nologo/xingzhi-metal-1.54-wifi](../main/boards/nologo/xingzhi-metal-1.54-wifi/) | `Es8311AudioCodec` → M |
 | [nulllab-ai-vox-v3](../main/boards/nulllab-ai-vox-v3/) | `AIVOX3AudioCodec` → MR / M（随设备 AEC 开关） |
-| [otto-robot](../main/boards/otto-robot/) | `NoAudioCodecDuplex` → M<br>`NoAudioCodecSimplex` → M |
+| [drzobot](../main/boards/drzobot/) | `NoAudioCodecDuplex` → M<br>`NoAudioCodecSimplex` → M |
 | [quandong-s3-dev](../main/boards/quandong-s3-dev/) | `Es8311AudioCodec` → M |
 | [rymcu/bigsmart](../main/boards/rymcu/bigsmart/) | `CustomAudioCodec` → MR |
 | [sensecap-watcher](../main/boards/sensecap-watcher/) | `SensecapAudioCodec` → M |

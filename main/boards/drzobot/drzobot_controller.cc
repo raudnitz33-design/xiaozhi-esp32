@@ -1,5 +1,5 @@
 /*
-    Otto机器人控制器 - MCP协议版本
+    Řadič robota Drzobot – verze s MCP
 */
 
 #include <cJSON.h>
@@ -12,23 +12,23 @@
 #include "board.h"
 #include "config.h"
 #include "mcp_server.h"
-#include "otto_movements.h"
+#include "drzobot_movements.h"
 #include "power_manager.h"
 #include "sdkconfig.h"
 #include "settings.h"
 #include <wifi_manager.h>
 
-#define TAG "OttoController"
+#define TAG "DrzobotController"
 
-class OttoController {
+class DrzobotController {
 private:
-    Otto otto_;
+    Drzobot drzobot_;
     TaskHandle_t action_task_handle_ = nullptr;
     QueueHandle_t action_queue_;
     bool has_hands_ = false;
     bool is_action_in_progress_ = false;
 
-    struct OttoActionParams {
+    struct DrzobotActionParams {
         int action_type;
         int steps;
         int speed;
@@ -69,9 +69,9 @@ private:
     };
 
     static void ActionTask(void* arg) {
-        OttoController* controller = static_cast<OttoController*>(arg);
-        OttoActionParams params;
-        // Otto::Init() already attached all servos. Re-attaching here configures the
+        DrzobotController* controller = static_cast<DrzobotController*>(arg);
+        DrzobotActionParams params;
+        // Drzobot::Init() already attached all servos. Re-attaching here configures the
         // same LEDC channels and reserves the same GPIOs a second time, which can
         // leave the servos without PWM.
 
@@ -203,7 +203,7 @@ private:
                                         
                                         // 执行振荡 - 使用Execute2，以绝对角度为中心
                                         ESP_LOGI(TAG, "执行振荡动作%d: period=%d, steps=%.1f", i, period, steps);
-                                        controller->otto_.Execute2(amplitude, center_angle, period, phase_diff, steps);
+                                        controller->drzobot_.Execute2(amplitude, center_angle, period, phase_diff, steps);
                                         
                                         // 振荡后更新位置（使用center_angle作为最终位置）
                                         for (int j = 0; j < SERVO_COUNT; j++) {
@@ -248,7 +248,7 @@ private:
                                         ESP_LOGI(TAG, "执行动作%d: ll=%d, rl=%d, lf=%d, rf=%d, v=%d",
                                                  i, servo_target[LEFT_LEG], servo_target[RIGHT_LEG],
                                                  servo_target[LEFT_FOOT], servo_target[RIGHT_FOOT], speed);
-                                        controller->otto_.MoveServos(speed, servo_target);
+                                        controller->drzobot_.MoveServos(speed, servo_target);
                                         
                                         // 更新当前位置数组，用于下一个动作
                                         for (int j = 0; j < SERVO_COUNT; j++) {
@@ -300,110 +300,110 @@ private:
                     // 执行预定义动作
                     switch (params.action_type) {
                         case ACTION_WALK:
-                            controller->otto_.Walk(params.steps, params.speed, params.direction,
+                            controller->drzobot_.Walk(params.steps, params.speed, params.direction,
                                                    params.amount);
                             break;
                         case ACTION_TURN:
-                            controller->otto_.Turn(params.steps, params.speed, params.direction,
+                            controller->drzobot_.Turn(params.steps, params.speed, params.direction,
                                                    params.amount);
                             break;
                         case ACTION_JUMP:
-                            controller->otto_.Jump(params.steps, params.speed);
+                            controller->drzobot_.Jump(params.steps, params.speed);
                             break;
                         case ACTION_SWING:
-                            controller->otto_.Swing(params.steps, params.speed, params.amount);
+                            controller->drzobot_.Swing(params.steps, params.speed, params.amount);
                             break;
                         case ACTION_MOONWALK:
-                            controller->otto_.Moonwalker(params.steps, params.speed, params.amount,
+                            controller->drzobot_.Moonwalker(params.steps, params.speed, params.amount,
                                                          params.direction);
                             break;
                         case ACTION_BEND:
-                            controller->otto_.Bend(params.steps, params.speed, params.direction);
+                            controller->drzobot_.Bend(params.steps, params.speed, params.direction);
                             break;
                         case ACTION_SHAKE_LEG:
-                            controller->otto_.ShakeLeg(params.steps, params.speed, params.direction);
+                            controller->drzobot_.ShakeLeg(params.steps, params.speed, params.direction);
                             break;
                         case ACTION_SIT:
-                            controller->otto_.Sit();
+                            controller->drzobot_.Sit();
                             break;
                         case ACTION_RADIO_CALISTHENICS:
                             if (controller->has_hands_) {
-                                controller->otto_.RadioCalisthenics();
+                                controller->drzobot_.RadioCalisthenics();
                             }
                             break;
                         case ACTION_MAGIC_CIRCLE:
                             if (controller->has_hands_) {
-                                controller->otto_.MagicCircle();
+                                controller->drzobot_.MagicCircle();
                             }
                             break;
                         case ACTION_SHOWCASE:
-                            controller->otto_.Showcase();
+                            controller->drzobot_.Showcase();
                             break;
                         case ACTION_UPDOWN:
-                            controller->otto_.UpDown(params.steps, params.speed, params.amount);
+                            controller->drzobot_.UpDown(params.steps, params.speed, params.amount);
                             break;
                         case ACTION_TIPTOE_SWING:
-                            controller->otto_.TiptoeSwing(params.steps, params.speed, params.amount);
+                            controller->drzobot_.TiptoeSwing(params.steps, params.speed, params.amount);
                             break;
                         case ACTION_JITTER:
-                            controller->otto_.Jitter(params.steps, params.speed, params.amount);
+                            controller->drzobot_.Jitter(params.steps, params.speed, params.amount);
                             break;
                         case ACTION_ASCENDING_TURN:
-                            controller->otto_.AscendingTurn(params.steps, params.speed, params.amount);
+                            controller->drzobot_.AscendingTurn(params.steps, params.speed, params.amount);
                             break;
                         case ACTION_CRUSAITO:
-                            controller->otto_.Crusaito(params.steps, params.speed, params.amount,
+                            controller->drzobot_.Crusaito(params.steps, params.speed, params.amount,
                                                        params.direction);
                             break;
                         case ACTION_FLAPPING:
-                            controller->otto_.Flapping(params.steps, params.speed, params.amount,
+                            controller->drzobot_.Flapping(params.steps, params.speed, params.amount,
                                                        params.direction);
                             break;
                         case ACTION_WHIRLWIND_LEG:
-                            controller->otto_.WhirlwindLeg(params.steps, params.speed, params.amount);
+                            controller->drzobot_.WhirlwindLeg(params.steps, params.speed, params.amount);
                             break;
                         case ACTION_HANDS_UP:
                             if (controller->has_hands_) {
-                                controller->otto_.HandsUp(params.speed, params.direction);
+                                controller->drzobot_.HandsUp(params.speed, params.direction);
                             }
                             break;
                         case ACTION_HANDS_DOWN:
                             if (controller->has_hands_) {
-                                controller->otto_.HandsDown(params.speed, params.direction);
+                                controller->drzobot_.HandsDown(params.speed, params.direction);
                             }
                             break;
                         case ACTION_HAND_WAVE:
                             if (controller->has_hands_) {
-                                controller->otto_.HandWave( params.direction);
+                                controller->drzobot_.HandWave( params.direction);
                             }
                             break;
                         case ACTION_WINDMILL:
                             if (controller->has_hands_) {
-                                controller->otto_.Windmill(params.steps, params.speed, params.amount);
+                                controller->drzobot_.Windmill(params.steps, params.speed, params.amount);
                             }
                             break;
                         case ACTION_TAKEOFF:
                             if (controller->has_hands_) {
-                                controller->otto_.Takeoff(params.steps, params.speed, params.amount);
+                                controller->drzobot_.Takeoff(params.steps, params.speed, params.amount);
                             }
                             break;
                         case ACTION_FITNESS:
                             if (controller->has_hands_) {
-                                controller->otto_.Fitness(params.steps, params.speed, params.amount);
+                                controller->drzobot_.Fitness(params.steps, params.speed, params.amount);
                             }
                             break;
                         case ACTION_GREETING:
                             if (controller->has_hands_) {
-                                controller->otto_.Greeting(params.direction, params.steps);
+                                controller->drzobot_.Greeting(params.direction, params.steps);
                             }
                             break;
                         case ACTION_SHY:
                             if (controller->has_hands_) {
-                                controller->otto_.Shy(params.direction, params.steps);
+                                controller->drzobot_.Shy(params.direction, params.steps);
                             }
                             break;
                         case ACTION_HOME:
-                            controller->otto_.Home(true);
+                            controller->drzobot_.Home(true);
                             break;
                     }
                     if(params.action_type != ACTION_SIT){
@@ -412,7 +412,7 @@ private:
                                 uxQueueMessagesWaiting(controller->action_queue_);
                             // 如果后面还有动作，先不归位，避免“动作末尾急停+马上再启动”
                             if (pending_actions == 0) {
-                                controller->otto_.Home(params.action_type != ACTION_HANDS_UP);
+                                controller->drzobot_.Home(params.action_type != ACTION_HANDS_UP);
                             }
                         }
                     }
@@ -426,7 +426,7 @@ private:
 
     void StartActionTaskIfNeeded() {
         if (action_task_handle_ == nullptr) {
-            xTaskCreate(ActionTask, "otto_action", 1024 * 3, this, configMAX_PRIORITIES - 1,
+            xTaskCreate(ActionTask, "drzobot_action", 1024 * 3, this, configMAX_PRIORITIES - 1,
                         &action_task_handle_);
         }
     }
@@ -447,7 +447,7 @@ private:
         ESP_LOGI(TAG, "动作控制: 类型=%d, 步数=%d, 速度=%d, 方向=%d, 幅度=%d", action_type, steps,
                  speed, direction, amount);
 
-        OttoActionParams params = {action_type, steps, speed, direction, amount, ""};
+        DrzobotActionParams params = {action_type, steps, speed, direction, amount, ""};
         xQueueSend(action_queue_, &params, portMAX_DELAY);
         StartActionTaskIfNeeded();
     }
@@ -472,7 +472,7 @@ private:
             return;
         }
         
-        OttoActionParams params = {ACTION_SERVO_SEQUENCE, 0, 0, 0, 0, ""};
+        DrzobotActionParams params = {ACTION_SERVO_SEQUENCE, 0, 0, 0, 0, ""};
         // 复制JSON字符串到结构体中（限制长度）
         strncpy(params.servo_sequence_json, servo_sequence_json, sizeof(params.servo_sequence_json) - 1);
         params.servo_sequence_json[sizeof(params.servo_sequence_json) - 1] = '\0';
@@ -496,12 +496,12 @@ private:
         ESP_LOGI(TAG, "从NVS加载微调设置: 左腿=%d, 右腿=%d, 左脚=%d, 右脚=%d, 左手=%d, 右手=%d",
                  left_leg, right_leg, left_foot, right_foot, left_hand, right_hand);
 
-        otto_.SetTrims(left_leg, right_leg, left_foot, right_foot, left_hand, right_hand);
+        drzobot_.SetTrims(left_leg, right_leg, left_foot, right_foot, left_hand, right_hand);
     }
 
 public:
-    OttoController(const HardwareConfig& hw_config) {
-        otto_.Init(
+    DrzobotController(const HardwareConfig& hw_config) {
+        drzobot_.Init(
             hw_config.left_leg_pin, 
             hw_config.right_leg_pin, 
             hw_config.left_foot_pin, 
@@ -511,7 +511,7 @@ public:
         );
 
         has_hands_ = (hw_config.left_hand_pin != GPIO_NUM_NC && hw_config.right_hand_pin != GPIO_NUM_NC);
-        ESP_LOGI(TAG, "Otto机器人初始化%s手部舵机", has_hands_ ? "带" : "不带");
+        ESP_LOGI(TAG, "Drzobot: inicializace %s rukou", has_hands_ ? "带" : "不带");
         ESP_LOGI(TAG, "舵机引脚配置: LL=%d, RL=%d, LF=%d, RF=%d, LH=%d, RH=%d",
                  hw_config.left_leg_pin, hw_config.right_leg_pin,
                  hw_config.left_foot_pin, hw_config.right_foot_pin,
@@ -519,7 +519,7 @@ public:
 
         LoadTrimsFromNVS();
 
-        action_queue_ = xQueueCreate(10, sizeof(OttoActionParams));
+        action_queue_ = xQueueCreate(10, sizeof(DrzobotActionParams));
 
         QueueAction(ACTION_HOME, 1, 1000, 1, 0);  // direction=1表示复位手部
 
@@ -531,8 +531,8 @@ public:
 
         ESP_LOGI(TAG, "开始注册MCP工具...");
 
-        // 统一动作工具（除了舵机序列外的所有动作）
-        mcp_server.AddTool("self.otto.action",
+        // Jeden nástroj na všechny pohyby (kromě vlastních sekvencí)
+        mcp_server.AddTool("self.drzobot.action",
                            "执行机器人动作。action: 动作名称；根据动作类型提供相应参数：direction: 方向，1=前进/左转，-1=后退/右转；0=左右同时"
                            "steps: 动作步数，1-100；speed: 动作速度，100-3000，数值越小越快；amount: 动作幅度，0-170；arm_swing: 手臂摆动幅度，0-170；"
                            "基础动作：walk(行走，需steps/speed/direction/arm_swing)、turn(转身，需steps/speed/direction/arm_swing)、jump(跳跃，需steps/speed)、"
@@ -668,7 +668,7 @@ public:
 
         // 舵机序列工具（支持分段发送，每次发送一个序列，自动排队执行）
         mcp_server.AddTool(
-            "self.otto.servo_sequences",
+            "self.drzobot.servo_sequences",
             "AI自定义动作编程（即兴动作）。支持分段发送序列：超过5个序列建议AI可以连续多次调用此工具，每次发送一个短序列，系统会自动排队按顺序执行。支持普通移动和振荡器两种模式。"
             "机器人结构：双手可上下摆动，双腿可内收外展，双脚可上下翻转。"
             "舵机说明："
@@ -684,12 +684,12 @@ public:
             "普通模式：'s'舵机位置对象(键名：ll/rl/lf/rf/lh/rh，值：0-180度)，'v'移动速度100-3000毫秒(默认1000)，'d'动作后延迟毫秒数(默认0)；"
             "振荡模式：'osc'振荡器对象，包含'a'振幅对象(各舵机振幅10-90度，默认20度)，'o'中心角度对象(各舵机振荡中心绝对角度0-180度，默认90度)，'ph'相位差对象(各舵机相位差，度，0-360度，默认0度)，'p'周期100-3000毫秒(默认500)，'c'周期数0.1-20.0(默认5.0)；"
             "使用方式：AI可以连续多次调用此工具，每次发送一个序列，系统会自动排队按顺序执行。"
-            "重要说明：左右腿脚震荡的时候，有一只脚必须在90度，否则会损坏机器人，如果发送多个序列（序列数>1），完成所有序列后需要复位时，AI应该最后单独调用self.otto.home工具进行复位，不要在序列中设置复位参数。"
+            "重要说明：左右腿脚震荡的时候，有一只脚必须在90度，否则会损坏机器人，如果发送多个序列（序列数>1），完成所有序列后需要复位时，AI应该最后单独调用self.drzobot.home工具进行复位，不要在序列中设置复位参数。"
             "普通模式示例：发送3个序列，最后调用复位："
             "第1次调用{\"sequence\":\"{\\\"a\\\":[{\\\"s\\\":{\\\"ll\\\":100},\\\"v\\\":1000}],\\\"d\\\":500}\"}，"
             "第2次调用{\"sequence\":\"{\\\"a\\\":[{\\\"s\\\":{\\\"ll\\\":90},\\\"v\\\":800}],\\\"d\\\":500}\"}，"
             "第3次调用{\"sequence\":\"{\\\"a\\\":[{\\\"s\\\":{\\\"ll\\\":80},\\\"v\\\":800}]}\"}，"
-            "最后调用self.otto.home工具进行复位。"
+            "最后调用self.drzobot.home工具进行复位。"
             "振荡器模式示例："
             "示例1-双臂同步摆动：{\"sequence\":\"{\\\"a\\\":[{\\\"osc\\\":{\\\"a\\\":{\\\"lh\\\":30,\\\"rh\\\":30},\\\"o\\\":{\\\"lh\\\":90,\\\"rh\\\":-90},\\\"p\\\":500,\\\"c\\\":5.0}}],\\\"d\\\":0}\"}；"
             "示例2-双腿交替振荡（波浪效果）：{\"sequence\":\"{\\\"a\\\":[{\\\"osc\\\":{\\\"a\\\":{\\\"ll\\\":20,\\\"rl\\\":20},\\\"o\\\":{\\\"ll\\\":90,\\\"rl\\\":-90},\\\"ph\\\":{\\\"rl\\\":180},\\\"p\\\":600,\\\"c\\\":3.0}}],\\\"d\\\":0}\"}；"
@@ -707,7 +707,7 @@ public:
             });
 
 
-        mcp_server.AddTool("self.otto.stop", "立即停止所有动作并复位", PropertyList(),
+        mcp_server.AddTool("self.drzobot.stop", "立即停止所有动作并复位", PropertyList(),
                            [this](const PropertyList& properties) -> ReturnValue {
                                if (action_task_handle_ != nullptr) {
                                    vTaskDelete(action_task_handle_);
@@ -722,7 +722,7 @@ public:
                            });
 
         mcp_server.AddTool(
-            "self.otto.set_trim",
+            "self.drzobot.set_trim",
             "校准单个舵机位置。设置指定舵机的微调参数以调整机器人的初始站立姿态，设置将永久保存。"
             "servo_type: 舵机类型(left_leg/right_leg/left_foot/right_foot/left_hand/right_hand); "
             "trim_value: 微调值(-50到50度)",
@@ -773,7 +773,7 @@ public:
                            "right_foot, left_hand, right_hand";
                 }
 
-                otto_.SetTrims(left_leg, right_leg, left_foot, right_foot, left_hand, right_hand);
+                drzobot_.SetTrims(left_leg, right_leg, left_foot, right_foot, left_hand, right_hand);
 
                 QueueAction(ACTION_JUMP, 1, 500, 0, 0);
 
@@ -781,7 +781,7 @@ public:
                        " 度，已永久保存";
             });
 
-        mcp_server.AddTool("self.otto.get_trims", "获取当前的舵机微调设置", PropertyList(),
+        mcp_server.AddTool("self.drzobot.get_trims", "获取当前的舵机微调设置", PropertyList(),
                            [this](const PropertyList& properties) -> ReturnValue {
                                Settings settings("otto_trims", false);
 
@@ -804,7 +804,7 @@ public:
                                return result;
                            });
 
-        mcp_server.AddTool("self.otto.get_status", "获取机器人状态，返回 moving 或 idle",
+        mcp_server.AddTool("self.drzobot.get_status", "获取机器人状态，返回 moving 或 idle",
                            PropertyList(), [this](const PropertyList& properties) -> ReturnValue {
                                return is_action_in_progress_ ? "moving" : "idle";
                            });
@@ -823,7 +823,7 @@ public:
                                return status;
                            });
                            
-        mcp_server.AddTool("self.otto.get_ip", "获取机器人WiFi IP地址", PropertyList(),
+        mcp_server.AddTool("self.drzobot.get_ip", "获取机器人WiFi IP地址", PropertyList(),
                            [](const PropertyList& properties) -> ReturnValue {
                                auto& wifi = WifiManager::GetInstance();
                                std::string ip = wifi.GetIpAddress();
@@ -837,7 +837,7 @@ public:
         ESP_LOGI(TAG, "MCP工具注册完成");
     }
 
-    ~OttoController() {
+    ~DrzobotController() {
         if (action_task_handle_ != nullptr) {
             vTaskDelete(action_task_handle_);
             action_task_handle_ = nullptr;
@@ -846,11 +846,11 @@ public:
     }
 };
 
-static OttoController* g_otto_controller = nullptr;
+static DrzobotController* g_drzobot_controller = nullptr;
 
-void InitializeOttoController(const HardwareConfig& hw_config) {
-    if (g_otto_controller == nullptr) {
-        g_otto_controller = new OttoController(hw_config);
-        ESP_LOGI(TAG, "Otto控制器已初始化并注册MCP工具");
+void InitializeDrzobotController(const HardwareConfig& hw_config) {
+    if (g_drzobot_controller == nullptr) {
+        g_drzobot_controller = new DrzobotController(hw_config);
+        ESP_LOGI(TAG, "Řadič Drzobot připraven, MCP nástroje zaregistrovány");
     }
 }
