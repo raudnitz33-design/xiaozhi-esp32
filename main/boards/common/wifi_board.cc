@@ -55,7 +55,7 @@ void WifiBoard::StartNetwork() {
 
     // Initialize WiFi manager
     WifiManagerConfig config;
-    config.ssid_prefix = "Xiaozhi";
+    config.ssid_prefix = "Drzobot";   // WiFi pro nastavení: Drzobot-XXXX, v routeru taky Drzobot-XXXX
     config.language = Lang::CODE;
     config.advanced_groups = MakeXiaozhiPortalSettings();
 
