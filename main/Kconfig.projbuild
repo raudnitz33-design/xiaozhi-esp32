@@ -2,9 +2,12 @@ menu "Xiaozhi Assistant"
 
 config OTA_URL
     string "Default OTA URL"
-    default "https://api.tenclass.net/xiaozhi/ota/"
+    default "http://drzobot.local:8003/xiaozhi/ota/"
     help
         The application will access this URL to check for new firmwares and server address.
+        Points at the local Drzobot server by mDNS name, so it keeps working when the
+        server machine changes its IP address. The address can also be changed from the
+        device's WiFi configuration portal (Advanced -> OTA).
 
 choice
     prompt "Flash Assets"

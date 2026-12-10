@@ -1,5 +1,8 @@
 ## IDF Component Manager Manifest File
 dependencies:
+  # mDNS: robot si podle jména najde server (drzobot.local), takže adresa přežije
+  # změnu IP i přepnutí na jinou WiFi. Bez toho by adresa musela být natvrdo.
+  espressif/mdns: ^1.15.0
   espressif/ip101:
     version: ^1.1.0
     rules:

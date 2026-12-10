@@ -80,3 +80,9 @@ CONFIG_LV_USE_WIN=n
 
 CONFIG_LV_BUILD_EXAMPLES=n
 CONFIG_LV_BUILD_DEMOS=n
+
+# --- Drzobot: hledání serveru podle jména ---
+# Robot se ptá na http://drzobot.local:8003/xiaozhi/ota/ místo na IP adresu,
+# takže se nic nerozbije, když server změní IP nebo se přepne na jinou WiFi.
+CONFIG_MDNS_MAX_INTERFACES=3
+CONFIG_MDNS_MAX_SERVICES=10
