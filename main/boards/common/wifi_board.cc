@@ -12,6 +12,8 @@
 #include <esp_network.h>
 #include <esp_log.h>
 #include <esp_mac.h>
+#include <esp_partition.h>
+#include <cstring>
 #include <utility>
 
 #include <material_symbols.h>
@@ -48,6 +50,57 @@ WifiBoard::~WifiBoard() {
 
 std::string WifiBoard::GetBoardType() {
     return "wifi";
+}
+
+// WiFi zapsaná při nahrání firmwaru (Drzobot): server ji vloží do oddílu
+// „wifi_init“ jako text
+//     DRZOBOT-WIFI 1\nssid=<jméno>\npassword=<heslo>\n\0
+// Robot ji tady uloží mezi známé sítě (jako první) a oddíl smaže, aby heslo
+// nezůstalo ležet v paměti mimo běžné úložiště a nepřepsalo pozdější změny.
+static void PrevezmiWifiZNahrani() {
+    const esp_partition_t* oddil = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "wifi_init");
+    if (oddil == nullptr) {
+        return;     // starší tabulka oddílů – nic se nepřebírá
+    }
+    char buf[256] = {};
+    if (esp_partition_read(oddil, 0, buf, sizeof(buf) - 1) != ESP_OK) {
+        return;
+    }
+    static const char HLAVICKA[] = "DRZOBOT-WIFI 1\n";
+    if (strncmp(buf, HLAVICKA, sizeof(HLAVICKA) - 1) != 0) {
+        return;     // prázdný (0xFF) nebo už převzatý oddíl
+    }
+    std::string ssid, heslo;
+    const char* radek = buf + sizeof(HLAVICKA) - 1;
+    while (*radek != '\0' && (unsigned char)*radek != 0xFF) {
+        const char* konec = strchr(radek, '\n');
+        if (konec == nullptr) {
+            break;
+        }
+        std::string r(radek, konec - radek);
+        if (r.rfind("ssid=", 0) == 0) {
+            ssid = r.substr(5);
+        } else if (r.rfind("password=", 0) == 0) {
+            heslo = r.substr(9);
+        }
+        radek = konec + 1;
+    }
+    if (!ssid.empty() && ssid.size() <= 32 && heslo.size() <= 64) {
+        auto& ssid_manager = SsidManager::GetInstance();
+        ssid_manager.AddSsid(ssid, heslo);
+        const auto& seznam = ssid_manager.GetSsidList();
+        for (size_t i = 0; i < seznam.size(); i++) {
+            if (seznam[i].ssid == ssid && i != 0) {
+                ssid_manager.SetDefaultSsid(i);
+                break;
+            }
+        }
+        ESP_LOGI(TAG, "WiFi z nahrání firmwaru uložena: %s", ssid.c_str());
+    } else {
+        ESP_LOGW(TAG, "WiFi z nahrání firmwaru je neplatná, přeskakuji");
+    }
+    esp_partition_erase_range(oddil, 0, oddil->size);
 }
 
 void WifiBoard::StartNetwork() {
@@ -92,6 +145,9 @@ void WifiBoard::StartNetwork() {
                 break;
         }
     });
+
+    // WiFi zapsaná spolu s firmwarem (data/wifi.txt na serveru)
+    PrevezmiWifiZNahrani();
 
     // Try to connect or enter config mode
     TryWifiConnect();
