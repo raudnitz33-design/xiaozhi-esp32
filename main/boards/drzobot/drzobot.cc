@@ -28,7 +28,10 @@
 
 extern void InitializeDrzobotController(const HardwareConfig& hw_config);
 
-class Drzobot : public WifiBoard {
+// Pozor: třída desky se nesmí jmenovat jen „Drzobot“ – to je třída pohybů
+// (drzobot_movements.h). Dvě třídy stejného jména linker tiše sloučí a deska
+// pak při startu spadne (InstructionFetchError v Application::Initialize).
+class DrzobotBoard : public WifiBoard {
 private:
     LcdDisplay* display_;
     PowerManager* power_manager_;
@@ -422,7 +425,7 @@ private:
     }
 
 public:
-    Drzobot()
+    DrzobotBoard()
         : boot_button_(BOOT_BUTTON_GPIO),
           audio_codec_(nullptr),
           i2c_bus_(nullptr),
@@ -497,4 +500,4 @@ public:
     virtual Camera* GetCamera() override { return has_camera_ ? camera_ : nullptr; }
 };
 
-DECLARE_BOARD(Drzobot);
+DECLARE_BOARD(DrzobotBoard);
