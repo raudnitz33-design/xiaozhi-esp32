@@ -483,6 +483,52 @@ private:
         StartActionTaskIfNeeded();
     }
 
+    // ---- Přiřazení serv ke kloubům (nastavuje se z webu, ne přehazováním drátů) ----
+    // Konektory = servo piny desky v pořadí výchozího zapojení. Pro každý kloub je
+    // v NVS „drzobot_servo“ uložené číslo konektoru 0–5. Chybí-li, platí výchozí.
+    static constexpr int POCET_SERV = 6;
+    static constexpr const char* KLOUBY[POCET_SERV] = {
+        "left_leg", "right_leg", "left_foot", "right_foot", "left_hand", "right_hand"};
+    gpio_num_t konektory_[POCET_SERV];
+    int prirazeni_[POCET_SERV];
+
+    static bool JePermutace(const int* p) {
+        bool videno[POCET_SERV] = {};
+        for (int i = 0; i < POCET_SERV; i++) {
+            if (p[i] < 0 || p[i] >= POCET_SERV || videno[p[i]]) {
+                return false;
+            }
+            videno[p[i]] = true;
+        }
+        return true;
+    }
+
+    void NactiPrirazeni(const HardwareConfig& hw) {
+        const gpio_num_t piny[POCET_SERV] = {hw.left_leg_pin, hw.right_leg_pin, hw.left_foot_pin,
+                                             hw.right_foot_pin, hw.left_hand_pin, hw.right_hand_pin};
+        bool vsechny_zapojene = true;
+        for (int i = 0; i < POCET_SERV; i++) {
+            konektory_[i] = piny[i];
+            prirazeni_[i] = i;
+            vsechny_zapojene = vsechny_zapojene && piny[i] != GPIO_NUM_NC;
+        }
+        if (!vsechny_zapojene) {
+            return;     // deska bez některých serv – přehazovat nejde, platí výchozí
+        }
+        Settings settings("drzobot_servo", false);
+        int ulozene[POCET_SERV];
+        for (int i = 0; i < POCET_SERV; i++) {
+            ulozene[i] = settings.GetInt(KLOUBY[i], i);
+        }
+        if (JePermutace(ulozene)) {
+            memcpy(prirazeni_, ulozene, sizeof(prirazeni_));
+        } else {
+            ESP_LOGW(TAG, "Přiřazení serv v NVS je neplatné, používám výchozí");
+        }
+    }
+
+    gpio_num_t PinKloubu(int kloub) const { return konektory_[prirazeni_[kloub]]; }
+
     void LoadTrimsFromNVS() {
         Settings settings("otto_trims", false);
 
@@ -501,21 +547,15 @@ private:
 
 public:
     DrzobotController(const HardwareConfig& hw_config) {
-        drzobot_.Init(
-            hw_config.left_leg_pin, 
-            hw_config.right_leg_pin, 
-            hw_config.left_foot_pin, 
-            hw_config.right_foot_pin, 
-            hw_config.left_hand_pin,
-            hw_config.right_hand_pin
-        );
+        NactiPrirazeni(hw_config);
+        drzobot_.Init(PinKloubu(0), PinKloubu(1), PinKloubu(2),
+                      PinKloubu(3), PinKloubu(4), PinKloubu(5));
 
         has_hands_ = (hw_config.left_hand_pin != GPIO_NUM_NC && hw_config.right_hand_pin != GPIO_NUM_NC);
         ESP_LOGI(TAG, "Drzobot: inicializace %s rukou", has_hands_ ? "带" : "不带");
-        ESP_LOGI(TAG, "舵机引脚配置: LL=%d, RL=%d, LF=%d, RF=%d, LH=%d, RH=%d",
-                 hw_config.left_leg_pin, hw_config.right_leg_pin,
-                 hw_config.left_foot_pin, hw_config.right_foot_pin,
-                 hw_config.left_hand_pin, hw_config.right_hand_pin);
+        ESP_LOGI(TAG, "Zapojení serv (GPIO): LL=%d, RL=%d, LF=%d, RF=%d, LH=%d, RH=%d",
+                 PinKloubu(0), PinKloubu(1), PinKloubu(2),
+                 PinKloubu(3), PinKloubu(4), PinKloubu(5));
 
         LoadTrimsFromNVS();
 
@@ -779,6 +819,57 @@ public:
 
                 return "舵机 " + servo_type + " 微调设置为 " + std::to_string(trim_value) +
                        " 度，已永久保存";
+            });
+
+        // Přiřazení serv – používá jen web (server je modelu nenabízí)
+        mcp_server.AddTool("self.drzobot.get_servo_map",
+            "Vrátí, který konektor (0-5) pohání který kloub, a GPIO konektorů.",
+            PropertyList(),
+            [this](const PropertyList& properties) -> ReturnValue {
+                std::string json = "{\"prirazeni\":{";
+                for (int i = 0; i < POCET_SERV; i++) {
+                    json += std::string(i ? "," : "") + "\"" + KLOUBY[i] + "\":" +
+                            std::to_string(prirazeni_[i]);
+                }
+                json += "},\"konektory\":[";
+                for (int i = 0; i < POCET_SERV; i++) {
+                    json += std::string(i ? "," : "") + std::to_string((int)konektory_[i]);
+                }
+                return json + "]}";
+            });
+
+        mcp_server.AddTool("self.drzobot.set_servo_map",
+            "Uloží, který konektor (0-5) pohání který kloub, a restartuje robota. "
+            "Každý konektor smí být použitý jen jednou.",
+            PropertyList({Property("left_leg", kPropertyTypeInteger, 0, 0, 5),
+                          Property("right_leg", kPropertyTypeInteger, 1, 0, 5),
+                          Property("left_foot", kPropertyTypeInteger, 2, 0, 5),
+                          Property("right_foot", kPropertyTypeInteger, 3, 0, 5),
+                          Property("left_hand", kPropertyTypeInteger, 4, 0, 5),
+                          Property("right_hand", kPropertyTypeInteger, 5, 0, 5)}),
+            [this](const PropertyList& properties) -> ReturnValue {
+                int nove[POCET_SERV];
+                for (int i = 0; i < POCET_SERV; i++) {
+                    nove[i] = properties[KLOUBY[i]].value<int>();
+                }
+                if (!JePermutace(nove)) {
+                    return "Chyba: každý konektor smí pohánět jen jeden kloub.";
+                }
+                {
+                    Settings settings("drzobot_servo", true);
+                    for (int i = 0; i < POCET_SERV; i++) {
+                        settings.SetInt(KLOUBY[i], nove[i]);
+                    }
+                }
+                ESP_LOGI(TAG, "Nové zapojení serv uloženo, restartuji");
+                // Serva se dají přepojit jen při startu – restart chvíli po odpovědi.
+                xTaskCreate([](void*) {
+                    vTaskDelay(pdMS_TO_TICKS(800));
+                    auto& app = Application::GetInstance();
+                    app.Schedule([&app]() { app.Reboot(); });
+                    vTaskDelete(nullptr);
+                }, "restart_serva", 3072, nullptr, 5, nullptr);
+                return "Zapojení uloženo, robot se restartuje.";
             });
 
         mcp_server.AddTool("self.drzobot.get_trims", "获取当前的舵机微调设置", PropertyList(),
