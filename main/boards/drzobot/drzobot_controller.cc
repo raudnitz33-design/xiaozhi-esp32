@@ -18,6 +18,7 @@
 #include "sdkconfig.h"
 #include "settings.h"
 #include <wifi_manager.h>
+#include <ssid_manager.h>
 
 #define TAG "DrzobotController"
 
@@ -618,6 +619,86 @@ public:
         return pl;
     }
 
+    // ---------- Wi-Fi sítě ----------
+    // Robot si pamatuje až 10 sítí a připojí se k nejsilnější známé v dosahu
+    // (pořadí v seznamu o připojení nerozhoduje). Hesla se nikdy nevracejí.
+    static int NajdiSit(const std::string& ssid) {
+        const auto& seznam = SsidManager::GetInstance().GetSsidList();
+        for (size_t i = 0; i < seznam.size(); i++) {
+            if (seznam[i].ssid == ssid) return (int)i;
+        }
+        return -1;
+    }
+
+    __attribute__((noinline)) void RegisterWifiTools(McpServer& mcp_server) {
+        mcp_server.AddUserOnlyTool("self.drzobot.wifi_list",
+            "Seznam uložených Wi-Fi sítí (bez hesel) a síť, ke které je robot připojený.",
+            PropertyList(),
+            [](const PropertyList&) -> ReturnValue {
+                auto& wifi = WifiManager::GetInstance();
+                cJSON* koren = cJSON_CreateObject();
+                cJSON* site = cJSON_AddArrayToObject(koren, "site");
+                for (const auto& sit : SsidManager::GetInstance().GetSsidList()) {
+                    cJSON* p = cJSON_CreateObject();
+                    cJSON_AddStringToObject(p, "ssid", sit.ssid.c_str());
+                    cJSON_AddBoolToObject(p, "heslo", !sit.password.empty());
+                    cJSON_AddNumberToObject(p, "kanal", sit.channel);
+                    cJSON_AddItemToArray(site, p);
+                }
+                if (wifi.IsConnected()) {
+                    cJSON_AddStringToObject(koren, "pripojeno", wifi.GetSsid().c_str());
+                }
+                cJSON_AddNumberToObject(koren, "max", 10);
+                char* text = cJSON_PrintUnformatted(koren);
+                std::string vysledek = text ? text : "{}";
+                cJSON_free(text);
+                cJSON_Delete(koren);
+                return vysledek;
+            });
+
+        PropertyList pridat;
+        pridat.AddProperty(Property("ssid", kPropertyTypeString));
+        pridat.AddProperty(Property("password", kPropertyTypeString, std::string("")));
+        mcp_server.AddUserOnlyTool("self.drzobot.wifi_add",
+            "Uloží Wi-Fi síť (nebo změní heslo už uložené). Když je seznam plný (10), "
+            "zapomene nejstarší přidanou.",
+            pridat,
+            [](const PropertyList& properties) -> ReturnValue {
+                std::string ssid = properties["ssid"].value<std::string>();
+                std::string heslo = properties["password"].value<std::string>();
+                if (ssid.empty() || ssid.size() > 32) {
+                    return "Chyba: název sítě musí mít 1 až 32 znaků.";
+                }
+                if (!heslo.empty() && (heslo.size() < 8 || heslo.size() > 63)) {
+                    return "Chyba: heslo Wi-Fi má 8 až 63 znaků (u otevřené sítě nech prázdné).";
+                }
+                bool nova = NajdiSit(ssid) < 0;
+                SsidManager::GetInstance().AddSsid(ssid, heslo);
+                ESP_LOGI(TAG, "Wi-Fi %s: %s", nova ? "přidána" : "změněna", ssid.c_str());
+                return nova ? "Síť uložena." : "Heslo sítě změněno.";
+            });
+
+        PropertyList zapomenout;
+        zapomenout.AddProperty(Property("ssid", kPropertyTypeString));
+        mcp_server.AddUserOnlyTool("self.drzobot.wifi_forget",
+            "Zapomene uloženou Wi-Fi síť. Poslední uloženou síť zapomenout nejde.",
+            zapomenout,
+            [](const PropertyList& properties) -> ReturnValue {
+                std::string ssid = properties["ssid"].value<std::string>();
+                auto& spravce = SsidManager::GetInstance();
+                int i = NajdiSit(ssid);
+                if (i < 0) {
+                    return "Chyba: takovou síť robot nezná.";
+                }
+                if (spravce.GetSsidList().size() <= 1) {
+                    return "Chyba: je to jediná uložená síť – bez ní by se robot už nepřipojil.";
+                }
+                spravce.RemoveSsid(i);
+                ESP_LOGI(TAG, "Wi-Fi zapomenuta: %s", ssid.c_str());
+                return "Síť zapomenuta.";
+            });
+    }
+
     __attribute__((noinline)) void RegisterFaceTools(McpServer& mcp_server) {
         // Vzhled obličeje – jen pro web (server je modelu nenabízí)
         mcp_server.AddTool("self.drzobot.get_face", "Vrátí nastavení vzhledu obličeje (JSON).",
@@ -971,6 +1052,7 @@ public:
             });
 
         RegisterFaceTools(mcp_server);
+        RegisterWifiTools(mcp_server);
 
         mcp_server.AddTool("self.drzobot.get_trims", "获取当前的舵机微调设置", PropertyList(),
                            [this](const PropertyList& properties) -> ReturnValue {
