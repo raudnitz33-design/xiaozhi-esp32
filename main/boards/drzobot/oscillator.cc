@@ -18,7 +18,8 @@ static const char* TAG = "Oscillator";
 
 extern unsigned long IRAM_ATTR millis();
 
-static ledc_channel_t next_free_channel = LEDC_CHANNEL_0;
+static ledc_channel_t pin_channel_map[48] = {LEDC_CHANNEL_0};
+static int channel_used[8] = {0}; // index by channel number, 0=free, 1=used
 
 Oscillator::Oscillator(int trim) {
     trim_ = trim;
@@ -70,6 +71,8 @@ void Oscillator::Attach(int pin, bool rev) {
     pin_ = pin;
     rev_ = rev;
 
+    // Timer 1 is shared by all servos; configure once if not already done.
+    // (Multiple calls with the same timer are harmless.)
     ledc_timer_config_t ledc_timer = {.speed_mode = LEDC_LOW_SPEED_MODE,
                                       .duty_resolution = LEDC_TIMER_13_BIT,
                                       .timer_num = LEDC_TIMER_1,
@@ -77,9 +80,29 @@ void Oscillator::Attach(int pin, bool rev) {
                                       .clk_cfg = LEDC_AUTO_CLK};
     ESP_ERROR_CHECK(ledc_timer_config(&ledc_timer));
 
-    static int last_channel = 0;
-    last_channel = (last_channel + 1) % 7 + 1;
-    ledc_channel_ = (ledc_channel_t)last_channel;
+    // Pin->channel table: same pin always gets the same channel.
+    if (pin_ >= 0 && pin_ < 48 && pin_channel_map[pin_] != LEDC_CHANNEL_0) {
+        ledc_channel_ = pin_channel_map[pin_];
+    } else {
+        // Find a free channel from LEDC_CHANNEL_1 to LEDC_CHANNEL_7
+        ledc_channel_t free_ch = LEDC_CHANNEL_0;
+        for (int ch = LEDC_CHANNEL_1; ch <= LEDC_CHANNEL_7; ch++) {
+            if (!channel_used[ch]) {
+                free_ch = (ledc_channel_t)ch;
+                break;
+            }
+        }
+        if (free_ch == LEDC_CHANNEL_0) {
+            ESP_LOGE(TAG, "No free LEDC channel for pin %d", pin_);
+            pin_ = -1; // mark as not attached
+            return;
+        }
+        ledc_channel_ = free_ch;
+        if (pin_ >= 0 && pin_ < 48) {
+            pin_channel_map[pin_] = ledc_channel_;
+        }
+        channel_used[ledc_channel_] = 1;
+    }
 
     ledc_channel_config_t ledc_channel = {.gpio_num = pin_,
                                           .speed_mode = LEDC_LOW_SPEED_MODE,
@@ -104,6 +127,12 @@ void Oscillator::Detach() {
         return;
 
     ESP_ERROR_CHECK(ledc_stop(ledc_speed_mode_, ledc_channel_, 0));
+
+    if (pin_ >= 0 && pin_ < 48 && pin_channel_map[pin_] == ledc_channel_) {
+        pin_channel_map[pin_] = LEDC_CHANNEL_0;
+    }
+    channel_used[ledc_channel_] = 0;
+    pin_ = -1;
 
     is_attached_ = false;
 }

@@ -1,5 +1,6 @@
 #include "drzobot_emoji_display.h"
 
+#include <esp_lcd_panel_io.h>
 #include <esp_log.h>
 #include <esp_random.h>
 #include <esp_timer.h>
@@ -16,7 +17,7 @@
 #define TAG "DrzobotEmojiDisplay"
 
 #define FACE_TICK_MS 30
-#define EMOTION_HOLD_MS 8000  // jak dlouho výraz drží, pak zpět do klidu
+#define EMOTION_HOLD_MS 8000  // how long an emotion is held before returning to neutral
 
 static int64_t NowMs() { return esp_timer_get_time() / 1000; }
 
@@ -24,7 +25,20 @@ static int RandomRange(int min, int max) {
     return min + static_cast<int>(esp_random() % static_cast<uint32_t>(max - min + 1));
 }
 
-static lv_color_t Hex(uint32_t c) { return lv_color_hex(c); }
+// Color saturation: the robot's display renders colors paler than a monitor,
+// so they can be boosted (1.0 = no change). Hue stays the same, only the distance from gray changes.
+static float g_sytost = 1.0f;
+
+static lv_color_t Hex(uint32_t c) {
+    if (g_sytost == 1.0f) return lv_color_hex(c);
+    float r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+    float l = 0.299f * r + 0.587f * g + 0.114f * b;
+    auto k = [l](float v) {
+        float x = l + (v - l) * g_sytost;
+        return (uint32_t)(x < 0 ? 0 : (x > 255 ? 255 : x + 0.5f));
+    };
+    return lv_color_hex((k(r) << 16) | (k(g) << 8) | k(b));
+}
 
 static int Clamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -47,7 +61,7 @@ DrzobotEmojiDisplay::DrzobotEmojiDisplay(esp_lcd_panel_io_handle_t panel_io,
     : SpiLcdDisplay(panel_io, panel, width, height, offset_x, offset_y, mirror_x, mirror_y,
                     swap_xy) {}
 
-// ---------- vzhled (NVS) ----------
+// ---------- appearance (NVS) ----------
 
 void DrzobotEmojiDisplay::LoadFaceStyle() {
     Settings s("drzobot_face", false);
@@ -115,7 +129,7 @@ void DrzobotEmojiDisplay::SetFaceStyle(const FaceStyle& in, bool save) {
     }
 }
 
-// ---------- sestavení obrazovky ----------
+// ---------- screen layout ----------
 
 void DrzobotEmojiDisplay::SetupUI() {
     if (setup_ui_called_) {
@@ -123,6 +137,7 @@ void DrzobotEmojiDisplay::SetupUI() {
         return;
     }
     SpiLcdDisplay::SetupUI();
+    LoadColorTuning();
     LoadFaceStyle();
 
     auto* dark_theme = LvglThemeManager::GetInstance().GetTheme("dark");
@@ -133,7 +148,7 @@ void DrzobotEmojiDisplay::SetupUI() {
 
     DisplayLockGuard lock(this);
     lv_obj_set_size(preview_image_, width_, height_);
-    // Původní emoji a stavová lišta pryč – zbývá jen obličej
+    // Original emoji and status bar removed – only the face remains
     lv_obj_add_flag(emoji_box_, LV_OBJ_FLAG_HIDDEN);
     if (top_bar_ != nullptr) lv_obj_add_flag(top_bar_, LV_OBJ_FLAG_HIDDEN);
     if (status_bar_ != nullptr) lv_obj_add_flag(status_bar_, LV_OBJ_FLAG_HIDDEN);
@@ -150,7 +165,7 @@ void DrzobotEmojiDisplay::CreateFace() {
     lv_obj_remove_flag(face_obj_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(face_obj_, OnDrawFace, LV_EVENT_DRAW_MAIN, this);
 
-    // Popisek dole jen pro systémové zprávy (např. jak nastavit WiFi)
+    // Caption at the bottom only for system messages (e.g. how to set up WiFi)
     caption_ = lv_label_create(lv_screen_active());
     lv_obj_set_width(caption_, width_ - 48);
     lv_label_set_long_mode(caption_, LV_LABEL_LONG_WRAP);
@@ -167,7 +182,7 @@ void DrzobotEmojiDisplay::CreateFace() {
 }
 
 void DrzobotEmojiDisplay::ApplyFaceColors() {
-    // Volající drží zámek displeje
+    // Caller holds the display lock
     lv_color_t screen = Hex(style_.screen);
     lv_obj_set_style_bg_color(lv_screen_active(), screen, 0);
     lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
@@ -191,7 +206,7 @@ void DrzobotEmojiDisplay::SetTheme(Theme* theme) {
 }
 
 void DrzobotEmojiDisplay::SetChatMessage(const char* role, const char* content) {
-    // Řeč se nepíše, jen systémové zprávy (nastavení WiFi, chyby) dole pod obličejem
+    // Speech is not displayed, only system messages (WiFi setup, errors) below the face
     if (role == nullptr || strcmp(role, "system") != 0) {
         return;
     }
@@ -205,7 +220,7 @@ void DrzobotEmojiDisplay::SetChatMessage(const char* role, const char* content) 
     }
     lv_label_set_text(caption_, content);
     lv_obj_remove_flag(caption_, LV_OBJ_FLAG_HIDDEN);
-    hint_end_ms_ = 0;   // systémová zpráva má přednost a nápověda ji neschová
+    hint_end_ms_ = 0;   // system message takes priority and the hint won't hide it
 }
 
 void DrzobotEmojiDisplay::SetStatus(const char* status) {
@@ -213,7 +228,7 @@ void DrzobotEmojiDisplay::SetStatus(const char* status) {
         return;
     }
     DisplayLockGuard lock(this);
-    // Stavová lišta není – stav ukazuje ikona vlevo nahoře a obličej
+    // There is no status bar – status is shown by the icon top-left and the face
     listening_ = strcmp(status, Lang::Strings::LISTENING) == 0;
     speaking_ = strcmp(status, Lang::Strings::SPEAKING) == 0;
     bool klid = strcmp(status, Lang::Strings::STANDBY) == 0;
@@ -230,7 +245,7 @@ void DrzobotEmojiDisplay::SetStatus(const char* status) {
         return;
     }
     if (klid) {
-        // v klidu napovíme, jak robota oslovit; po 10 s nápověda zmizí
+        // when idle, hint how to address the robot; hint disappears after 10 s
         lv_label_set_text(caption_, Lang::Strings::WAKE_HINT);
         lv_obj_remove_flag(caption_, LV_OBJ_FLAG_HIDDEN);
         hint_end_ms_ = NowMs() + 10000;
@@ -240,7 +255,7 @@ void DrzobotEmojiDisplay::SetStatus(const char* status) {
     }
 }
 
-// ---------- výrazy ----------
+// ---------- expressions ----------
 
 bool DrzobotEmojiDisplay::SetEmotion(const char* emotion) {
     if (emotion == nullptr) {
@@ -280,15 +295,15 @@ void DrzobotEmojiDisplay::OnTimer(lv_timer_t* timer) {
 float DrzobotEmojiDisplay::EyeWidth() const {
     float s = style_.eye_size;
     switch (style_.eye_shape) {
-        case 1: return s;          // kolo
-        case 2: return s * 0.85f;  // hranaté
-        case 3: return s * 0.5f;   // tečky (výška taky poloviční)
-        default: return s * 0.62f; // ovál
+        case 1: return s;          // circle
+        case 2: return s * 0.85f;  // square-ish
+        case 3: return s * 0.5f;   // dots (height also halved)
+        default: return s * 0.62f; // oval
     }
 }
 
 void DrzobotEmojiDisplay::Tick() {
-    // Běží v úloze LVGL se zámkem displeje
+    // Runs in the LVGL task with the display lock held
     int64_t now = NowMs();
     if (now >= next_wifi_ms_) {
         next_wifi_ms_ = now + 1000;
@@ -310,7 +325,7 @@ void DrzobotEmojiDisplay::Tick() {
     eye_h_left_.target = mood_ == Mood::kThinking ? h * 0.72f : h;
     eye_h_right_.target = h;
 
-    // Mrkání a mrknutí
+    // Blinking and winking
     if (now >= next_blink_ms_) {
         blink_end_ms_ = now + 120;
         next_blink_ms_ = now + RandomRange(2200, 6000);
@@ -323,7 +338,7 @@ void DrzobotEmojiDisplay::Tick() {
         eye_h_right_.target = 2;
     }
 
-    // Pohled: v klidu se rozhlíží, když poslouchá, kouká dopředu
+    // Gaze: looks around when idle, looks forward when listening
     if (listening_ || speaking_) {
         look_x_.target = 0;
         look_y_.target = 0;
@@ -341,7 +356,7 @@ void DrzobotEmojiDisplay::Tick() {
     lid_sad_.target = mood_ == Mood::kSad ? h * 0.38f : 0;
     brow_raise_.target = (mood_ == Mood::kSurprised || listening_) ? 7 : 0;
 
-    // Pusa se při řeči otvírá a zavírá
+    // Mouth opens and closes while speaking
     if (speaking_) {
         if (now >= next_mouth_ms_) {
             mouth_open_.target = RandomRange(2, 13);
@@ -371,7 +386,7 @@ void DrzobotEmojiDisplay::Tick() {
     }
 }
 
-// ---------- kreslení ----------
+// ---------- drawing ----------
 
 void DrzobotEmojiDisplay::Line(lv_layer_t* layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2,
                                uint32_t color, int32_t width) {
@@ -412,16 +427,16 @@ void DrzobotEmojiDisplay::Rect(lv_layer_t* layer, int32_t x1, int32_t y1, int32_
     lv_draw_rect(layer, &d, &a);
 }
 
-// Malé tušové ikony v horních rozích: vlevo mikrofon (poslouchá) / reproduktor
-// (mluví), vpravo WiFi – plná se sílou signálu, nebo bledá přeškrtnutá bez spojení.
-// Čára s průhledností (Line() kreslí jen plně)
+// Small ink icons in the top corners: left – microphone (listening) / speaker
+// (speaking), right – WiFi – solid with signal strength, or pale crossed out when disconnected.
+// Line with transparency (Line() draws only fully opaque)
 static void LineOpa(lv_layer_t* layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2, uint32_t color,
                     int32_t width, lv_opa_t opa) {
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
     d.p1 = {(lv_value_precise_t)x1, (lv_value_precise_t)y1};
     d.p2 = {(lv_value_precise_t)x2, (lv_value_precise_t)y2};
-    d.color = lv_color_hex(color);
+    d.color = Hex(color);
     d.width = width;
     d.opa = opa;
     d.round_start = 1;
@@ -436,7 +451,7 @@ static void PismenoZ(lv_layer_t* layer, int32_t x, int32_t y, int32_t s, uint32_
     LineOpa(layer, x, y + s, x + s, y + s, color, w, opa);
 }
 
-// a·p % + b·(100 − p) % po složkách RGB
+// a·p % + b·(100 − p) % per RGB component
 static uint32_t Smichej(uint32_t a, uint32_t b, int p) {
     uint32_t r = 0;
     for (int sh = 0; sh <= 16; sh += 8) {
@@ -452,7 +467,7 @@ static lv_opa_t Opa(float f) {
     return (lv_opa_t)(255 * f);
 }
 
-// Ikony v horních rozích: vlevo stav robota (vždy vidět), vpravo WiFi
+// Icons in the top corners: left – robot status (always visible), right – WiFi
 void DrzobotEmojiDisplay::DrawIcons(lv_layer_t* layer, int32_t x1, int32_t y1, int32_t x2) {
     const uint32_t ink = style_.ink;
     const uint32_t acc = style_.accent;
@@ -469,11 +484,11 @@ void DrzobotEmojiDisplay::DrawIcons(lv_layer_t* layer, int32_t x1, int32_t y1, i
         Line(layer, wx - 13, wy - 20, wx + 11, wy + 1, acc, 3);
     }
 
-    // ---- stav ----
+    // ---- status ----
     int32_t sx = x1 + 26, sy = y1 + 26;
     switch (status_icon_) {
     case StatusIcon::kIdle: {
-        // „zzz“ – čeká, až ho někdo osloví; jemně se vznáší
+        // "zzz" – waiting to be addressed; gently floating
         int32_t dy = (int32_t)lroundf(2.0f * sinf(t / 600.0f));
         PismenoZ(layer, sx - 11, sy - 1 + dy, 10, ink, 3, Opa(0.55f));
         PismenoZ(layer, sx + 1, sy - 8 + dy, 7, ink, 2, Opa(0.55f));
@@ -481,7 +496,7 @@ void DrzobotEmojiDisplay::DrawIcons(lv_layer_t* layer, int32_t x1, int32_t y1, i
         break;
     }
     case StatusIcon::kListening: {
-        // mikrofon v barvě zvýraznění + pulzující kroužek: teď mluv
+        // microphone in accent color + pulsing ring: speak now
         Arc(layer, sx, sy, 19, 0, 360, acc, 2, Opa(0.15f + 0.35f * (0.5f + 0.5f * sinf(t * pi2 / 1200.0f))));
         Rect(layer, sx - 5, sy - 13, sx + 5, sy + 5, LV_RADIUS_CIRCLE, acc);
         Arc(layer, sx, sy - 2, 11, 0, 180, acc, 3);
@@ -512,7 +527,7 @@ void DrzobotEmojiDisplay::DrawIcons(lv_layer_t* layer, int32_t x1, int32_t y1, i
         break;
     }
     case StatusIcon::kOffline: {
-        // mráček v namíchané barvě (průhledné tvary by se v překryvech ztmavily)
+        // cloud in a blended color (transparent shapes would darken where they overlap)
         uint32_t m = Smichej(ink, style_.screen, 45);
         Rect(layer, sx - 11, sy - 5, sx + 1, sy + 7, LV_RADIUS_CIRCLE, m);
         Rect(layer, sx - 5, sy - 10, sx + 11, sy + 6, LV_RADIUS_CIRCLE, m);
@@ -534,7 +549,7 @@ void DrzobotEmojiDisplay::DrawFace(lv_layer_t* layer) {
     int32_t cx = (c.x1 + c.x2) / 2;
     int32_t cy = (c.y1 + c.y2) / 2;
 
-    // Rámeček: vyplněný až do krajů displeje, uvnitř zaoblená obrazovka s tušovou linkou
+    // Frame: filled to the display edges, inside a rounded screen with an ink outline
     int32_t fw = style_.frame_width;
     if (fw > 0) {
         Rect(layer, c.x1, c.y1, c.x2, c.y2, 0, style_.frame);
@@ -571,7 +586,7 @@ void DrzobotEmojiDisplay::DrawEye(lv_layer_t* layer, bool left, int32_t ex, int3
     int32_t h = (int32_t)(left ? eye_h_left_.current : eye_h_right_.current);
     uint32_t ink = style_.ink;
 
-    // Radost a smích: zavřené oči do obloučku
+    // Happy and laughing: eyes closed in an arc
     if (mood_ == Mood::kHappy || mood_ == Mood::kLaughing) {
         int32_t r = w / 2 + 4;
         Arc(layer, ex, ey + r / 2, r, 205, 335, ink, style_.line + 1);
@@ -581,7 +596,7 @@ void DrzobotEmojiDisplay::DrawEye(lv_layer_t* layer, bool left, int32_t ex, int3
         return;
     }
 
-    if (h < 4) {  // mrknutí: jen čárka
+    if (h < 4) {  // blink: just a line
         Line(layer, ex - w / 2, ey, ex + w / 2, ey, ink, style_.line);
         return;
     }
@@ -590,7 +605,7 @@ void DrzobotEmojiDisplay::DrawEye(lv_layer_t* layer, bool left, int32_t ex, int3
     int32_t x1 = ex - w / 2, y1 = ey - h / 2, x2 = x1 + w - 1, y2 = y1 + h - 1;
     Rect(layer, x1, y1, x2, y2, radius, ink);
 
-    // Odlesk – světlá tečka nahoře u vnější strany
+    // Highlight – a light dot at the top outer side
     if (style_.highlight && h > w / 2 && w >= 10) {
         int32_t r = LV_MAX(2, w / 6);
         int32_t hx = ex + (left ? -w / 6 : w / 6) + w / 10;
@@ -598,7 +613,7 @@ void DrzobotEmojiDisplay::DrawEye(lv_layer_t* layer, bool left, int32_t ex, int3
         Rect(layer, hx - r, hy - r, hx + r, hy + r, LV_RADIUS_CIRCLE, style_.screen);
     }
 
-    // Víčka barvou obrazovky + tušová linka po hraně (unavený, smutný, naštvaný)
+    // Eyelids in screen color + ink line along the edge (tired, sad, angry)
     int32_t tired = (int32_t)lid_tired_.current;
     if (tired > 1) {
         Rect(layer, x1 - 3, y1 - 3, x2 + 3, y1 + tired, 0, style_.screen);
@@ -607,7 +622,7 @@ void DrzobotEmojiDisplay::DrawEye(lv_layer_t* layer, bool left, int32_t ex, int3
     int32_t sad = (int32_t)lid_sad_.current;
     int32_t angry = (int32_t)lid_angry_.current;
     if (sad > 1 || angry > 1) {
-        // smutek: klesá vnější roh, zlost: vnitřní roh
+        // sadness: outer corner drops, anger: inner corner drops
         bool outer = sad > angry;
         int32_t depth = outer ? sad : angry;
         bool drop_left = left == outer;
@@ -634,7 +649,7 @@ void DrzobotEmojiDisplay::DrawBrow(lv_layer_t* layer, bool left, int32_t ex, int
     int32_t half = LV_MAX(9, w * 6 / 10);
     float eye_h = style_.eye_shape == 3 ? style_.eye_size * 0.5f : style_.eye_size;
     int32_t y = ey - (int32_t)(eye_h / 2) - 12 - (int32_t)brow_raise_.current;
-    // vnitřní konec (blíž ke středu) a vnější konec
+    // inner end (closer to center) and outer end
     int32_t inner_dy = 0, outer_dy = 0;
     switch (mood_) {
         case Mood::kAngry: inner_dy = 9; outer_dy = -3; break;
@@ -661,7 +676,7 @@ void DrzobotEmojiDisplay::DrawMouth(lv_layer_t* layer, int32_t mx, int32_t my) {
     }
     switch (mood_) {
         case Mood::kLaughing:
-            // otevřená pusa: barevný půlměsíc s tušovým obrysem
+            // open mouth: colored crescent with ink outline
             Arc(layer, mx, my - 6, 16, 0, 180, style_.accent, 16);
             Arc(layer, mx, my - 6, 16, 0, 180, ink, lw - 1);
             Line(layer, mx - 16, my - 6, mx + 16, my - 6, ink, lw - 1);
@@ -696,7 +711,7 @@ void DrzobotEmojiDisplay::DrawMouth(lv_layer_t* layer, int32_t mx, int32_t my) {
     }
 }
 
-// ---------- obrázky z serveru ----------
+// ---------- images from server ----------
 
 void DrzobotEmojiDisplay::SetPreviewImage(std::unique_ptr<LvglImage> image) {
     DisplayLockGuard lock(this);
@@ -718,7 +733,7 @@ void DrzobotEmojiDisplay::SetPreviewImage(std::unique_ptr<LvglImage> image) {
     preview_image_cached_ = std::move(image);
     auto img_dsc = preview_image_cached_->image_dsc();
     lv_image_set_src(preview_image_, img_dsc);
-    // Jen snímky z kamery se otáčí; stažené PNG (ARGB8888) se ukazují, jak jsou
+    // Only camera frames are rotated; downloaded PNGs (ARGB8888) are shown as-is
     bool from_camera = img_dsc->header.cf != LV_COLOR_FORMAT_ARGB8888;
     lv_image_set_rotation(preview_image_, from_camera ? preview_rotation_ : 0);
     if (img_dsc->header.w > 0 && img_dsc->header.h > 0) {
@@ -732,4 +747,64 @@ void DrzobotEmojiDisplay::SetPreviewImage(std::unique_ptr<LvglImage> image) {
     lv_obj_move_foreground(preview_image_);
     esp_timer_stop(preview_timer_);
     ESP_ERROR_CHECK(esp_timer_start_once(preview_timer_, PREVIEW_IMAGE_DURATION_MS * 1000));
+}
+
+
+// ---------- display colors ----------
+// ST7789: GAMSET (0x26) selects one of 4 built-in curves, PVGAMCTRL/NVGAMCTRL
+// (0xE0/0xE1) set the gamma table. The factory table cannot be read back
+// (the display has no MISO), so returning to it requires a restart.
+static const uint8_t kGamset[4] = {0x08, 0x02, 0x01, 0x04};  // 1.0, 1.8, 2.2, 2.5
+static const uint8_t kGamaPlus[2][14] = {
+    {0xD0, 0x00, 0x05, 0x0E, 0x15, 0x0D, 0x37, 0x43, 0x47, 0x09, 0x15, 0x12, 0x16, 0x19},
+    {0xD0, 0x04, 0x0D, 0x11, 0x13, 0x2B, 0x3F, 0x54, 0x4C, 0x18, 0x0D, 0x0B, 0x1F, 0x23},
+};
+static const uint8_t kGamaMinus[2][14] = {
+    {0xD0, 0x00, 0x05, 0x0D, 0x0C, 0x06, 0x2D, 0x44, 0x40, 0x0E, 0x1C, 0x18, 0x16, 0x19},
+    {0xD0, 0x04, 0x0C, 0x11, 0x13, 0x2C, 0x3F, 0x44, 0x51, 0x2F, 0x1F, 0x1F, 0x20, 0x23},
+};
+
+void DrzobotEmojiDisplay::LoadColorTuning() {
+    Settings s("drzobot_disp", false);
+    tuning_.gamma = Clamp(s.GetInt("gama", 2), 0, 3);
+    tuning_.tabulka = Clamp(s.GetInt("tab", 0), 0, 2);
+    tuning_.sytost = Clamp(s.GetInt("syt", 100), 50, 200);
+    g_sytost = tuning_.sytost / 100.0f;
+    ApplyPanelTuning();
+}
+
+void DrzobotEmojiDisplay::ApplyPanelTuning() {
+    if (panel_io_ == nullptr) return;
+    uint8_t g = kGamset[tuning_.gamma];
+    esp_lcd_panel_io_tx_param(panel_io_, 0x26, &g, 1);
+    if (tuning_.tabulka > 0) {
+        esp_lcd_panel_io_tx_param(panel_io_, 0xE0, kGamaPlus[tuning_.tabulka - 1], 14);
+        esp_lcd_panel_io_tx_param(panel_io_, 0xE1, kGamaMinus[tuning_.tabulka - 1], 14);
+        tabulka_poslana_ = true;
+    }
+}
+
+bool DrzobotEmojiDisplay::SetColorTuning(const ColorTuning& in, bool save) {
+    ColorTuning t;
+    t.gamma = Clamp(in.gamma, 0, 3);
+    t.tabulka = Clamp(in.tabulka, 0, 2);
+    t.sytost = Clamp(in.sytost, 50, 200);
+    bool restart = t.tabulka == 0 && tabulka_poslana_;
+    {
+        DisplayLockGuard lock(this);
+        tuning_ = t;
+        g_sytost = t.sytost / 100.0f;
+        ApplyPanelTuning();
+        ApplyFaceColors();
+        if (face_obj_ != nullptr) {
+            lv_obj_invalidate(face_obj_);
+        }
+    }
+    if (save) {
+        Settings s("drzobot_disp", true);
+        s.SetInt("gama", t.gamma);
+        s.SetInt("tab", t.tabulka);
+        s.SetInt("syt", t.sytost);
+    }
+    return restart;
 }

@@ -5,31 +5,31 @@
 #include "display/lcd_display.h"
 
 /**
- * Vzhled obličeje. Nastavuje se z webu (self.drzobot.set_face) a drží v NVS
- * „drzobot_face“, takže změna vzhledu nepotřebuje nový firmware.
- * Výchozí: krémová obrazovka, tušové oči s odlesky, obočí a úsměv.
+ * Face appearance. Set from the web (self.drzobot.set_face) and stored in NVS
+ * "drzobot_face", so changing the look does not require new firmware.
+ * Default: cream screen, ink eyes with highlights, eyebrows and a smile.
  */
 struct FaceStyle {
-    uint32_t screen = 0xEDE4CF;  // obrazovka (papír)
-    uint32_t ink = 0x2A2724;     // tuš: oči, obočí, pusa, linky
-    uint32_t accent = 0xB4533C;  // tváře, otevřená pusa
-    uint32_t frame = 0x5E7D78;   // rámeček kolem obrazovky
-    int eye_shape = 0;           // 0 ovál, 1 kolo, 2 hranaté, 3 tečky
-    int eye_size = 46;           // výška oka (px)
-    int eye_gap = 44;            // vzdálenost středu oka od středu obličeje (px)
-    int highlight = 1;           // odlesk v oku
-    int brows = 1;               // obočí
-    int mouth = 2;               // 0 žádná, 1 čárka, 2 úsměv, 3 vlnka
-    int cheeks = 0;              // tváře
-    int frame_width = 6;         // 0 = bez rámečku
-    int line = 5;                // tloušťka tušové linky
+    uint32_t screen = 0xEDE4CF;  // screen (paper)
+    uint32_t ink = 0x2A2724;     // ink: eyes, eyebrows, mouth, lines
+    uint32_t accent = 0xB4533C;  // cheeks, open mouth
+    uint32_t frame = 0x5E7D78;   // frame around the screen
+    int eye_shape = 0;           // 0 oval, 1 round, 2 square, 3 dots
+    int eye_size = 46;           // eye height (px)
+    int eye_gap = 44;            // distance from eye center to face center (px)
+    int highlight = 1;           // eye highlight
+    int brows = 1;               // eyebrows
+    int mouth = 2;               // 0 none, 1 line, 2 smile, 3 wave
+    int cheeks = 0;              // cheeks
+    int frame_width = 6;         // 0 = no frame
+    int line = 5;                // ink line thickness
 
     std::string ToJson() const;
 };
 
 /**
- * Displej robota Drzobot: obličej kreslený kódem (oči, obočí, pusa), bez stavové
- * lišty a bez GIF emoji. Systémové zprávy (např. nastavení WiFi) jako popisek dole.
+ * Drzobot robot display: face drawn by code (eyes, eyebrows, mouth), without status
+ * bar and without GIF emoji. System messages (e.g. WiFi setup) as a caption at the bottom.
  */
 class DrzobotEmojiDisplay : public SpiLcdDisplay {
    public:
@@ -47,13 +47,28 @@ class DrzobotEmojiDisplay : public SpiLcdDisplay {
     void SetPreviewRotation(int rotation) { preview_rotation_ = rotation; }
 
     FaceStyle GetFaceStyle();
-    // Nastaví vzhled hned; save = zapsat do NVS, aby platil i po restartu
+    // Set appearance immediately; save = write to NVS so it persists after restart
     void SetFaceStyle(const FaceStyle& style, bool save);
 
+    // Display colors: panel gamma curve (0 = 1.0, 1 = 1.8, 2 = 2.2 default, 3 = 2.5),
+    // gamma table (0 = from panel, 1 and 2 = more saturated) and color saturation in %.
+    struct ColorTuning {
+        int gamma = 2;
+        int tabulka = 0;
+        int sytost = 100;
+    };
+    ColorTuning GetColorTuning() const { return tuning_; }
+    // Returns true when the change takes effect only after restart (return to panel table)
+    bool SetColorTuning(const ColorTuning& tuning, bool save);
+
    private:
+    ColorTuning tuning_;
+    bool tabulka_poslana_ = false;
+    void LoadColorTuning();
+    void ApplyPanelTuning();
     enum class Mood { kNeutral, kHappy, kLaughing, kSad, kAngry, kTired, kSurprised, kThinking };
 
-    // Hodnota, která se každý snímek plynule blíží cíli
+    // Value that smoothly approaches the target each frame
     struct Smooth {
         float current = 0;
         float target = 0;
@@ -89,8 +104,8 @@ class DrzobotEmojiDisplay : public SpiLcdDisplay {
     Smooth lid_tired_, lid_angry_, lid_sad_, brow_raise_, mouth_open_;
     Mood mood_ = Mood::kNeutral;
     enum class StatusIcon { kIdle, kListening, kSpeaking, kBusy, kOffline };
-    StatusIcon status_icon_ = StatusIcon::kBusy;   // ikona vlevo nahoře
-    int64_t hint_end_ms_ = 0;                       // kdy schovat nápovědu „Řekni Hi ESP“
+    StatusIcon status_icon_ = StatusIcon::kBusy;   // icon top left
+    int64_t hint_end_ms_ = 0;                       // when to hide the "Say Hi ESP" hint
     bool listening_ = false;
     bool speaking_ = false;
     int64_t next_blink_ms_ = 0;
@@ -99,8 +114,8 @@ class DrzobotEmojiDisplay : public SpiLcdDisplay {
     int64_t next_look_ms_ = 0;
     int64_t next_mouth_ms_ = 0;
     int64_t next_wifi_ms_ = 0;
-    int wifi_bars_ = 0;           // 0 = bez WiFi, 1–3 = síla signálu
-    int64_t emotion_end_ms_ = 0;  // po uplynutí se obličej vrátí do klidu
+    int wifi_bars_ = 0;           // 0 = no WiFi, 1–3 = signal strength
+    int64_t emotion_end_ms_ = 0;  // after expiry the face returns to neutral
 
     // Drzobot camera previews are mounted 270 degrees relative to LVGL's default
     // orientation. OV2640/OV3660 and GC2145 share the same preview path.

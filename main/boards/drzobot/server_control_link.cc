@@ -21,24 +21,24 @@
 static const char* TAG = "CtrlLink";
 
 // ---------------------------------------------------------------------------
-// Pomocné funkce
+// Helper functions
 // ---------------------------------------------------------------------------
 
-/** Parsuje port z URL tvaru "http://host:port/...". Vrací 0 při chybě. */
+/** Parses port from URL of the form "http://host:port/...". Returns 0 on error. */
 static int ParsePortFromUrl(const std::string& url) {
-    // Najdi "://"
+    // Find "://"
     auto pos = url.find("://");
     if (pos == std::string::npos) return 0;
     pos += 3;
-    // Najdi ':'
+    // Find ':'
     auto colon = url.find(':', pos);
     if (colon == std::string::npos) return 0;
-    // Najdi '/' za dvojtečkou
+    // Find '/' after the colon
     auto slash = url.find('/', colon);
     std::string port_str = (slash == std::string::npos)
                                ? url.substr(colon + 1)
                                : url.substr(colon + 1, slash - colon - 1);
-    // výjimky jsou vypnuté – std::stoi by při nesmyslu robota shodil
+    // exceptions are disabled – std::stoi would crash the robot on garbage
     char* konec = nullptr;
     long port = strtol(port_str.c_str(), &konec, 10);
     return (konec && *konec == '\0' && port > 0 && port < 65536) ? (int)port : 0;
@@ -50,13 +50,13 @@ static int ParsePortFromUrl(const std::string& url) {
 
 ServerControlLink::ServerControlLink() = default;
 ServerControlLink::~ServerControlLink() {
-    // Úloha se nikdy neukončuje – to je záměr.
+    // The task is never terminated – by design.
 }
 
 void ServerControlLink::Start() {
     bool expected = false;
     if (!started_.compare_exchange_strong(expected, true)) {
-        return; // již spuštěno
+        return; // already started
     }
 
     auto task_func = [](void* arg) {
@@ -70,7 +70,7 @@ bool ServerControlLink::IsConnected() const {
 }
 
 // ---------------------------------------------------------------------------
-// Sestavení URL
+// URL construction
 // ---------------------------------------------------------------------------
 
 std::string ServerControlLink::BuildUrl() {
@@ -79,7 +79,7 @@ std::string ServerControlLink::BuildUrl() {
         return {};
     }
 
-    int port = 8003; // výchozí
+    int port = 8003; // default
     std::string ota = Settings("wifi", false).GetString("ota_url");
     if (ota.empty()) {
         ota = CONFIG_OTA_URL;
@@ -95,7 +95,7 @@ std::string ServerControlLink::BuildUrl() {
 }
 
 // ---------------------------------------------------------------------------
-// Připojení a smyčka událostí jednoho socketu
+// Connection and event loop of a single socket
 // ---------------------------------------------------------------------------
 
 bool ServerControlLink::ConnectAndRun(std::shared_ptr<WebSocket> ws) {
@@ -107,16 +107,16 @@ bool ServerControlLink::ConnectAndRun(std::shared_ptr<WebSocket> ws) {
     ws->SetHeader("Device-Id", SystemInfo::GetMacAddress().c_str());
     ws->SetHeader("Client-Id", Board::GetInstance().GetUuid().c_str());
 
-    // Slabá reference pro callbacky (bezpečné vůči zničení socketu)
+    // Weak reference for callbacks (safe against socket destruction)
     std::weak_ptr<WebSocket> weak_ws = ws;
 
-    // --- OnData: zpracování MCP zpráv ---
+    // --- OnData: MCP message processing ---
     ws->OnData([weak_ws](const char* data, size_t len, bool binary) {
         if (binary || data == nullptr || len == 0 || len > 4096) {
             return;
         }
 
-        // Kopie do bufferu pro cJSON
+        // Copy to buffer for cJSON
         char* buf = static_cast<char*>(malloc(len + 1));
         if (!buf) return;
         memcpy(buf, data, len);
@@ -126,7 +126,7 @@ bool ServerControlLink::ConnectAndRun(std::shared_ptr<WebSocket> ws) {
         free(buf);
         if (!root) return;
 
-        // Odesílač odpovědi – zachytí weak_ptr, mutex se řeší uvnitř Send
+        // Response sender – captures weak_ptr, mutex is handled inside Send
         auto sender = [weak_ws](const std::string& payload) {
             if (auto ws = weak_ws.lock()) {
                 ws->Send(payload);
@@ -152,7 +152,7 @@ bool ServerControlLink::ConnectAndRun(std::shared_ptr<WebSocket> ws) {
         cJSON_Delete(root);
     });
 
-    // --- OnPing: odpovídáme z hlavní úlohy (stejný vzor jako websocket_protocol) ---
+    // --- OnPing: respond from the main task (same pattern as websocket_protocol) ---
     ws->OnPing([weak_ws](const char* data, size_t len) {
         Application::GetInstance().Schedule(
             [weak_ws, payload = std::string(data, len)]() {
@@ -162,20 +162,20 @@ bool ServerControlLink::ConnectAndRun(std::shared_ptr<WebSocket> ws) {
             });
     });
 
-    // --- Liveness: poslední pong čas ---
+    // --- Liveness: last pong time ---
     auto last_pong = std::make_shared<std::atomic<TickType_t>>(xTaskGetTickCount());
     ws->OnPong([last_pong](const char*, size_t) {
         last_pong->store(xTaskGetTickCount(), std::memory_order_release);
     });
 
-    // --- Připojení ---
+    // --- Connection ---
     auto result = ws->Connect(url.c_str());
     if (!result) {
         ESP_LOGW(TAG, "Connect failed: %s", result.error().ToString().c_str());
         return false;
     }
 
-    // Uložit sdílený socket
+    // Store shared socket
     {
         std::lock_guard<std::mutex> lock(mutex_);
         socket_ = ws;
@@ -183,7 +183,7 @@ bool ServerControlLink::ConnectAndRun(std::shared_ptr<WebSocket> ws) {
     connected_.store(true, std::memory_order_release);
     ESP_LOGI(TAG, "Connected to %s", url.c_str());
 
-    // --- Aktivní smyčka: kontrola spojení každou sekundu, ping po 20 s, bez pongu 45 s = mrtvé ---
+    // --- Active loop: check connection every second, ping after 20 s, no pong for 45 s = dead ---
     TickType_t posledni_ping = xTaskGetTickCount();
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(1000));
@@ -191,7 +191,7 @@ bool ServerControlLink::ConnectAndRun(std::shared_ptr<WebSocket> ws) {
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (!socket_ || !socket_->IsConnected()) {
-                ESP_LOGW(TAG, "Spojení se serverem spadlo");
+                ESP_LOGW(TAG, "Server connection dropped");
                 break;
             }
             if (now - posledni_ping >= pdMS_TO_TICKS(20000)) {
@@ -200,12 +200,12 @@ bool ServerControlLink::ConnectAndRun(std::shared_ptr<WebSocket> ws) {
             }
         }
         if (now - last_pong->load(std::memory_order_acquire) > pdMS_TO_TICKS(45000)) {
-            ESP_LOGW(TAG, "Server neodpovídá na ping, zavírám");
+            ESP_LOGW(TAG, "Server not responding to ping, closing");
             break;
         }
     }
 
-    // Úklid
+    // Cleanup
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (socket_) {
@@ -214,18 +214,18 @@ bool ServerControlLink::ConnectAndRun(std::shared_ptr<WebSocket> ws) {
         }
     }
     connected_.store(false, std::memory_order_release);
-    return true; // proběhlo (i když skončilo)
+    return true; // completed (even if it ended)
 }
 
 // ---------------------------------------------------------------------------
-// Hlavní úloha – věčná smyčka s reconnectem
+// Main task – infinite loop with reconnect
 // ---------------------------------------------------------------------------
 
 void ServerControlLink::TaskLoop() {
     int backoff_s = 2;
 
     while (true) {
-        // Počkej, dokud nemáme IP serveru
+        // Wait until we have the server IP
         std::string host = Settings("drzobot", false).GetString("server_ip");
         if (host.empty()) {
             vTaskDelay(pdMS_TO_TICKS(5000));
@@ -241,7 +241,7 @@ void ServerControlLink::TaskLoop() {
 
         bool ok = ConnectAndRun(std::shared_ptr<WebSocket>(std::move(ws)));
         if (ok) {
-            backoff_s = 2; // reset po úspěšném spojení (i když spadlo později)
+            backoff_s = 2; // reset after successful connection (even if it dropped later)
         }
 
         ESP_LOGI(TAG, "Reconnecting in %d s", backoff_s);

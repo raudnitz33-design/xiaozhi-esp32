@@ -29,17 +29,17 @@
 
 extern void InitializeDrzobotController(const HardwareConfig& hw_config);
 
-// Pozor: třída desky se nesmí jmenovat jen „Drzobot“ – to je třída pohybů
-// (drzobot_movements.h). Dvě třídy stejného jména linker tiše sloučí a deska
-// pak při startu spadne (InstructionFetchError v Application::Initialize).
+// Warning: The board class must not be named just "Drzobot" – that is the movement class
+// (drzobot_movements.h). Two classes with the same name are silently merged by the linker,
+// causing the board to crash at startup (InstructionFetchError in Application::Initialize).
 class DrzobotBoard : public WifiBoard {
 private:
     LcdDisplay* display_;
     PowerManager* power_manager_;
     Button boot_button_;
     WebSocketControlServer* ws_control_server_;
-    // Robot se k serveru připojuje sám – server pak příkazy posílá tímto spojením
-    // (macOS nedovolí serveru na pozadí oslovit robota v místní síti).
+    // The robot connects to the server itself – the server then sends commands over this link
+    // (macOS does not allow a background server to reach the robot on the local network).
     ServerControlLink ctrl_link_;
     HardwareConfig hw_config_;
     AudioCodec* audio_codec_;
@@ -65,7 +65,7 @@ private:
         };
         esp_err_t ret = gpio_config(&detect_config);
         if (ret != ESP_OK) {
-            ESP_LOGE(TAG, "板型识别 GPIO 初始化失败: %s", esp_err_to_name(ret));
+            ESP_LOGE(TAG, "Board version detection GPIO init failed: %s", esp_err_to_name(ret));
             return false;
         }
 
@@ -74,7 +74,7 @@ private:
             int gpio15_level = gpio_get_level(kDetectGpio15);
             int gpio16_level = gpio_get_level(kDetectGpio16);
             if (gpio15_level == 0 || gpio16_level == 0) {
-                ESP_LOGI(TAG, "板型识别: GPIO15=%d GPIO16=%d，判定为无摄像头版", gpio15_level,
+                ESP_LOGI(TAG, "Board version detection: GPIO15=%d GPIO16=%d, determined as non-camera version", gpio15_level,
                          gpio16_level);
                 return false;
             }
@@ -83,7 +83,7 @@ private:
             }
         }
 
-        ESP_LOGI(TAG, "板型识别: GPIO15/GPIO16 稳定为高，判定为摄像头版");
+        ESP_LOGI(TAG, "Board version detection: GPIO15/GPIO16 stable high, determined as camera version");
         return true;
     }
 
@@ -98,7 +98,7 @@ private:
             return false;
         }
 
-        // GC2145 在异常状态下可能不响应 SCCB，先软复位（0xfe bit7），再切到 page 0。
+        // GC2145 may not respond to SCCB in an abnormal state; soft-reset first (0xfe bit7), then switch to page 0.
         uint8_t reset_cmd[2] = {0xFE, 0x80};
         if (i2c_master_transmit(dev_handle, reset_cmd, sizeof(reset_cmd), 200) == ESP_OK) {
             vTaskDelay(pdMS_TO_TICKS(100));
@@ -117,7 +117,7 @@ private:
                     ESP_OK &&
                 i2c_master_transmit_receive(dev_handle, &reg_low, 1, &pid_low, 1, 200) == ESP_OK) {
                 uint16_t pid = (pid_high << 8) | pid_low;
-                ESP_LOGD(TAG, "GC2145 探测 PID=0x%04X", pid);
+                ESP_LOGD(TAG, "GC2145 probe PID=0x%04X", pid);
                 if (pid == DRZOBOT_GC2145_PID) {
                     detected_pid = pid;
                     found = true;
@@ -201,7 +201,7 @@ private:
                     uint16_t pid = (data[0] << 8) | data[1];
                     if (pid == DRZOBOT_OV2640_PID_1 || pid == DRZOBOT_OV2640_PID_2) {
                         detected_pid = pid;
-                        ESP_LOGI(TAG, "检测到摄像头 (OV2640方式) PID=0x%04X (地址=0x%02X)",
+                        ESP_LOGI(TAG, "Camera detected (OV2640 method) PID=0x%04X (address=0x%02X)",
                                  detected_pid, addr);
                         camera_found = true;
                         i2c_master_bus_rm_device(dev_handle);
@@ -224,7 +224,7 @@ private:
                         if (pid != 0) {
                             if (pid == DRZOBOT_OV3660_PID) {
                                 detected_pid = pid;
-                                ESP_LOGI(TAG, "检测到摄像头 (OV3660方式) PID=0x%04X (地址=0x%02X)",
+                                ESP_LOGI(TAG, "Camera detected (OV3660 method) PID=0x%04X (address=0x%02X)",
                                          detected_pid, addr);
                                 camera_found = true;
                                 i2c_master_bus_rm_device(dev_handle);
@@ -240,18 +240,18 @@ private:
             }
         }
 
-        // OV2640/OV3660 与 GC2145 的寄存器协议不同，先按各自方式探测；
-        // 只有都没命中时才尝试 GC2145，避免软复位干扰已经识别到的 OV 传感器。
+        // OV2640/OV3660 and GC2145 have different register protocols; probe each using its own method first.
+        // Only try GC2145 if neither OV sensor was found, to avoid the soft reset disturbing an already identified OV sensor.
         if (!camera_found) {
             uint16_t gc2145_pid = 0;
             if (DetectGc2145Camera(gc2145_pid)) {
                 detected_pid = gc2145_pid;
                 camera_found = true;
-                ESP_LOGI(TAG, "检测到摄像头 (GC2145方式) PID=0x%04X", detected_pid);
+                ESP_LOGI(TAG, "Camera detected (GC2145 method) PID=0x%04X", detected_pid);
             } else if (unknown_camera_found) {
                 detected_pid = unknown_pid;
                 camera_found = true;
-                ESP_LOGW(TAG, "摄像头 PID 未识别，按未知型号继续初始化: PID=0x%04X", detected_pid);
+                ESP_LOGW(TAG, "Camera PID not recognized, continuing initialization as unknown model: PID=0x%04X", detected_pid);
             }
         }
 
@@ -261,19 +261,19 @@ private:
             ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL, 0);
             camera_type_ = DRZOBOT_CAMERA_NONE;
         } else {
-            // 根据 PID 判断摄像头类型
+            // Determine camera type based on PID
             if (detected_pid == DRZOBOT_OV2640_PID_1 || detected_pid == DRZOBOT_OV2640_PID_2) {
                 camera_type_ = DRZOBOT_CAMERA_OV2640;
-                ESP_LOGI(TAG, "摄像头类型: OV2640 (PID=0x%04X)", detected_pid);
+                ESP_LOGI(TAG, "Camera type: OV2640 (PID=0x%04X)", detected_pid);
             } else if (detected_pid == DRZOBOT_OV3660_PID) {
                 camera_type_ = DRZOBOT_CAMERA_OV3660;
-                ESP_LOGI(TAG, "摄像头类型: OV3660 (PID=0x%04X)", detected_pid);
+                ESP_LOGI(TAG, "Camera type: OV3660 (PID=0x%04X)", detected_pid);
             } else if (detected_pid == DRZOBOT_GC2145_PID) {
                 camera_type_ = DRZOBOT_CAMERA_GC2145;
-                ESP_LOGI(TAG, "摄像头类型: GC2145 (PID=0x%04X)", detected_pid);
+                ESP_LOGI(TAG, "Camera type: GC2145 (PID=0x%04X)", detected_pid);
             } else {
                 camera_type_ = DRZOBOT_CAMERA_UNKNOWN;
-                ESP_LOGW(TAG, "未知摄像头类型，PID=0x%04X", detected_pid);
+                ESP_LOGW(TAG, "Unknown camera type, PID=0x%04X", detected_pid);
             }
         }
         return camera_found;
@@ -368,10 +368,10 @@ private:
             return false;
         }
 
-        // 释放检测阶段占用的 I2C 资源，避免与 esp_camera 初始化冲突。
+        // Release I2C resources used during the detection phase to avoid conflicts with esp_camera initialization.
         i2c_del_master_bus(i2c_bus_);
         i2c_bus_ = nullptr;
-        // 停止检测阶段输出的 XCLK，交由 esp_camera 自行接管。
+        // Stop the XCLK output from the detection phase; esp_camera will take over.
         ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL, 0);
 
         camera_config_t config = {};
@@ -439,18 +439,18 @@ public:
           has_camera_(false),
           camera_type_(DRZOBOT_CAMERA_NONE) {
 #if DRZOBOT_HARDWARE_VERSION == DRZOBOT_VERSION_AUTO
-        // GPIO15/GPIO16 在摄像头版上有外部上拉；无摄像头版由内部弱下拉保持为低。
+        // GPIO15/GPIO16 have external pull-ups on the camera version; the non-camera version keeps them low via internal weak pull-downs.
         is_camera_board_ = DetectHardwareVersion();
-        ESP_LOGI(TAG, "自动检测硬件版本: %s", is_camera_board_ ? "摄像头版" : "无摄像头版");
+        ESP_LOGI(TAG, "Auto-detecting hardware version: %s", is_camera_board_ ? "camera version" : "non-camera version");
 #elif DRZOBOT_HARDWARE_VERSION == DRZOBOT_VERSION_CAMERA
         is_camera_board_ = true;
-        ESP_LOGI(TAG, "强制使用摄像头版本配置");
+        ESP_LOGI(TAG, "Forcing camera version configuration");
 #elif DRZOBOT_HARDWARE_VERSION == DRZOBOT_VERSION_NO_CAMERA
         is_camera_board_ = false;
-        ESP_LOGI(TAG, "强制使用无摄像头版本配置");
+        ESP_LOGI(TAG, "Forcing non-camera version configuration");
 #else
 #error \
-    "DRZOBOT_HARDWARE_VERSION 设置无效，请使用 DRZOBOT_VERSION_AUTO, DRZOBOT_VERSION_CAMERA 或 DRZOBOT_VERSION_NO_CAMERA"
+    "Invalid DRZOBOT_HARDWARE_VERSION setting, use DRZOBOT_VERSION_AUTO, DRZOBOT_VERSION_CAMERA or DRZOBOT_VERSION_NO_CAMERA"
 #endif
 
         if (is_camera_board_)
@@ -461,7 +461,7 @@ public:
         if (is_camera_board_) {
             has_camera_ = DetectCamera();
             if (!has_camera_) {
-                ESP_LOGW(TAG, "摄像头版未检测到摄像头，将跳过摄像头初始化");
+                ESP_LOGW(TAG, "Camera version board detected but no camera found, skipping camera initialization");
             }
         }
 

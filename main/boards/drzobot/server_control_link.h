@@ -9,20 +9,20 @@
 class WebSocket;
 
 /**
- * @brief Trvalé odchozí WebSocket spojení na server pro příjem MCP příkazů.
+ * @brief Persistent outgoing WebSocket connection to the server for receiving MCP commands.
  *
- * Udržuje jedno spojení, přes které server posílá JSON-RPC příkazy
- * a robot odpovídá.  Automaticky reconnectuje s exponenciálním backoffem.
+ * Maintains a single connection over which the server sends JSON-RPC commands
+ * and the robot responds. Automatically reconnects with exponential backoff.
  */
 class ServerControlLink {
 public:
     ServerControlLink();
     ~ServerControlLink();
 
-    /** Spustí interní FreeRTOS úlohu (idempotentní). */
+    /** Starts the internal FreeRTOS task (idempotent). */
     void Start();
 
-    /** Vrací true, pokud je websocket právě připojen. */
+    /** Returns true if the websocket is currently connected. */
     bool IsConnected() const;
 
 private:
@@ -31,7 +31,7 @@ private:
     std::string BuildUrl();
     bool ConnectAndRun(std::shared_ptr<WebSocket> ws);
 
-    // Sdílený socket – chráněno mutexem.
+    // Shared socket – protected by mutex.
     mutable std::mutex mutex_;
     std::shared_ptr<WebSocket> socket_;
 

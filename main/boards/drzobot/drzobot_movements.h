@@ -35,9 +35,14 @@ public:
     Drzobot();
     ~Drzobot();
 
-    //-- Inicializace Drzobota
+    //-- Drzobot initialization
     void Init(int left_leg, int right_leg, int left_foot, int right_foot, int left_hand = -1,
               int right_hand = -1);
+    void InitNeck(int pin);
+    bool HasNeck() const { return neck_pin_ != -1; }
+    bool HasLegs() const;
+    void SetNeckTrim(int trim);
+
     //-- Attach & detach functions
     void AttachServos();
     void DetachServos();
@@ -54,6 +59,15 @@ public:
     void Execute2(int amplitude[SERVO_COUNT], int center_angle[SERVO_COUNT], int period,
                   double phase_diff[SERVO_COUNT], float steps);
 
+    //-- Neck movements
+    void MoveNeck(int angle, int time);
+    void HeadLook(int dir, int period = 600);
+    void HeadShake(int steps = 3, int period = 500);
+    void LookAround(int period = 900);
+    void WiggleServoPin(int pin);
+    // After calibration change: sets only the given joint (0-5, 6 = neck) to straight position
+    void ShowTrim(int joint);
+
     //-- HOME = Drzobot at rest position
     void Home(bool hands_down = true);
     bool GetRestState();
@@ -66,7 +80,7 @@ public:
     void Turn(float steps = 4, int period = 2000, int dir = LEFT, int amount = 0);
     void Bend(int steps = 1, int period = 1400, int dir = LEFT);
     void ShakeLeg(int steps = 1, int period = 2000, int dir = RIGHT);
-    void Sit();  // 坐下
+    void Sit();  // Sit down
 
     void UpDown(float steps = 1, int period = 1000, int height = 20);
     void Swing(float steps = 1, int period = 1000, int height = 20);
@@ -79,18 +93,18 @@ public:
     void Flapping(float steps = 1, int period = 1000, int height = 20, int dir = FORWARD);
     void WhirlwindLeg(float steps = 1, int period = 300, int amplitude = 30);
 
-    // -- 手部动作
-    void HandsUp(int period = 1000, int dir = 0);      // 双手举起
-    void HandsDown(int period = 1000, int dir = 0);    // 双手放下
-    void HandWave(int dir = LEFT);  // 挥手
-    void Windmill(float steps = 10, int period = 500, int amplitude = 90);  // 大风车
-    void Takeoff(float steps = 5, int period = 300, int amplitude = 40);   // 起飞
-    void Fitness(float steps = 5, int period = 1000, int amplitude = 25);  // 健身
-    void Greeting(int dir = LEFT, float steps = 5);  // 打招呼
-    void Shy(int dir = LEFT, float steps = 5);  // 害羞
-    void RadioCalisthenics();  // 广播体操
-    void MagicCircle();  // 爱的魔力转圈圈
-    void Showcase();  // 展示动作（串联多个动作）
+    // -- Hand movements
+    void HandsUp(int period = 1000, int dir = 0);      // Raise both hands
+    void HandsDown(int period = 1000, int dir = 0);    // Lower both hands
+    void HandWave(int dir = LEFT);  // Wave hand
+    void Windmill(float steps = 10, int period = 500, int amplitude = 90);  // Windmill
+    void Takeoff(float steps = 5, int period = 300, int amplitude = 40);   // Takeoff
+    void Fitness(float steps = 5, int period = 1000, int amplitude = 25);  // Fitness
+    void Greeting(int dir = LEFT, float steps = 5);  // Greeting
+    void Shy(int dir = LEFT, float steps = 5);  // Shy
+    void RadioCalisthenics();  // Radio calisthenics
+    void MagicCircle();  // Magic circle of love
+    void Showcase();  // Showcase (chain multiple actions)
 
     // -- Servo limiter
     void EnableServoLimit(int speed_limit_degree_per_sec = SERVO_LIMIT_DEFAULT);
@@ -98,20 +112,23 @@ public:
 
 private:
     Oscillator servo_[SERVO_COUNT];
+    Oscillator neck_;
 
     int servo_pins_[SERVO_COUNT];
     int servo_trim_[SERVO_COUNT];
+    int neck_pin_ = -1;
+    int neck_trim_ = 0;
 
     unsigned long final_time_;
     unsigned long partial_time_;
     float increment_[SERVO_COUNT];
 
     bool is_drzobot_resting_;
-    bool has_hands_;  // 是否有手部舵机
+    bool has_hands_;  // Whether hand servos are present
 
     void Execute(int amplitude[SERVO_COUNT], int offset[SERVO_COUNT], int period,
                  double phase_diff[SERVO_COUNT], float steps);
 
 };
 
-#endif  // __DRZOBOT_MOVEMENTS_H__
+#endif  // __DRZOBOT_MOVEMENTS_H__=== END

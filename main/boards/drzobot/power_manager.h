@@ -14,10 +14,10 @@
 
 class PowerManager {
 private:
-    // 电池分压为两个 100k 电阻，电池电压 = ADC 引脚电压 x 2
+    // Battery voltage divider consists of two 100k resistors; battery voltage = ADC pin voltage x 2
     static constexpr float VOLTAGE_DIVIDER_RATIO = 2.0f;
 
-    // 锂电池 OCV-SOC 曲线（mV -> %），比原来的两点线性映射更接近真实放电曲线
+    // Li-ion battery OCV-SOC curve (mV -> %), more accurate than the original two-point linear mapping
     static constexpr struct {
         uint32_t millivolts;
         uint8_t level;
@@ -26,12 +26,13 @@ private:
     };
     static constexpr size_t BATTERY_LEVELS_COUNT = 6;
 
-    // 10 秒慢平均作为充电检测基准，最近 2 个样本作为快平均
+    // 10-sample slow average as the charging detection baseline, last 2 samples as the fast average
     static constexpr size_t ADC_VALUES_COUNT = 10;
     static constexpr size_t FAST_AVG_COUNT = 2;
 
-    // 充电/拔出判定阈值与确认时间。充电器插入/拔出时电池端电压会有明显台阶，
-    // 连续 2 个采样周期（约 2 秒）确认一次，兼顾实时性和抗抖动。
+    // Charge/removal detection thresholds and confirmation time. When a charger is plugged in or removed,
+    // the battery terminal voltage shows a clear step. Confirming over 2 consecutive sampling periods
+    // (approx. 2 seconds) balances responsiveness and debouncing.
     static constexpr int CHARGE_DELTA_MV = 25;
     static constexpr int DISCHARGE_DELTA_MV = 25;
     static constexpr int CHARGE_CONFIRM_TICKS = 2;
@@ -43,7 +44,7 @@ private:
     adc_unit_t adc_unit_;
     adc_channel_t adc_channel_;
 
-    // 保存电池电压（mV），不是原始 ADC 值
+    // Stores battery voltage (mV), not raw ADC values
     uint32_t adc_values_[ADC_VALUES_COUNT] = {};
     size_t adc_values_index_ = 0;
     size_t adc_values_count_ = 0;
@@ -67,7 +68,7 @@ private:
             adc_cali_raw_to_voltage(adc_cali_handle_, raw_adc, &calibrated_mv) == ESP_OK) {
             return static_cast<uint32_t>(calibrated_mv * VOLTAGE_DIVIDER_RATIO);
         }
-        // 校准不可用时退化为按 3.3V 满量程估算
+        // Fallback to estimation based on 3.3V full scale when calibration is unavailable
         return static_cast<uint32_t>((static_cast<float>(raw_adc) * 3300.0f / 4095.0f) *
                                      VOLTAGE_DIVIDER_RATIO);
     }
@@ -104,7 +105,7 @@ private:
             return;
         }
         is_charging_ = charging;
-        ESP_LOGI("PowerManager", "充电状态: %s", charging ? "CHARGING" : "DISCHARGING");
+        ESP_LOGI("PowerManager", "Charging state: %s", charging ? "CHARGING" : "DISCHARGING");
     }
 
     void CalculateBatteryLevel(uint32_t millivolts) {
@@ -160,19 +161,19 @@ private:
             discharge_confirm_ticks_ = 0;
             SetCharging(gpio_get_level(charging_pin_) == 0);
         } else if (UsbHostConnected()) {
-            // USB 枚举成功说明当前接的是主机/电脑，VBUS 一定存在
+            // Successful USB enumeration means a host/computer is connected; VBUS must be present
             usb_was_connected_ = true;
             charge_confirm_ticks_ = 0;
             discharge_confirm_ticks_ = 0;
             SetCharging(true);
         } else if (usb_was_connected_) {
-            // 从 USB 主机拔掉，VBUS 已经消失，立即恢复放电状态
+            // Disconnected from USB host, VBUS is gone; immediately revert to discharging state
             usb_was_connected_ = false;
             charge_confirm_ticks_ = 0;
             discharge_confirm_ticks_ = 0;
             SetCharging(false);
         } else if (resume_grace_ticks_ > 0) {
-            // 舵机动作刚结束时电压会回弹，先跳过几秒，避免误判成插充电器
+            // Voltage rebounds after servo movement ends; skip a few seconds to avoid false charger detection
             resume_grace_ticks_--;
             charge_confirm_ticks_ = 0;
             discharge_confirm_ticks_ = 0;
@@ -201,7 +202,7 @@ private:
         if (++log_tick_ >= 10) {
             log_tick_ = 0;
             ESP_LOGD("PowerManager",
-                     "电池: fast=%lumV slow=%lumV delta=%dmV level=%u%% charging=%d", fast_mv,
+                     "Battery: fast=%lumV slow=%lumV delta=%dmV level=%u%% charging=%d", fast_mv,
                      slow_mv, delta_mv, battery_level_, is_charging_);
         }
     }
@@ -218,9 +219,9 @@ public:
             io_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
             io_conf.pull_up_en = GPIO_PULLUP_ENABLE;
             gpio_config(&io_conf);
-            ESP_LOGI("PowerManager", "充电检测引脚配置完成: GPIO%d", charging_pin_);
+            ESP_LOGI("PowerManager", "Charge detection pin configured: GPIO%d", charging_pin_);
         } else {
-            ESP_LOGI("PowerManager", "充电检测引脚未配置，使用 USB + 电池电压趋势检测充电状态");
+            ESP_LOGI("PowerManager", "Charge detection pin not configured, using USB + battery voltage trend to detect charging state");
         }
 
         esp_timer_create_args_t timer_args = {
@@ -261,9 +262,9 @@ public:
         };
         esp_err_t ret = adc_cali_create_scheme_curve_fitting(&cali_config, &adc_cali_handle_);
         if (ret == ESP_OK) {
-            ESP_LOGI("PowerManager", "ADC 校准初始化成功");
+            ESP_LOGI("PowerManager", "ADC calibration initialized successfully");
         } else {
-            ESP_LOGW("PowerManager", "ADC 校准初始化失败，将使用粗略估算");
+            ESP_LOGW("PowerManager", "ADC calibration initialization failed, using rough estimation");
             adc_cali_handle_ = nullptr;
         }
     }
@@ -285,7 +286,7 @@ public:
 
     uint8_t GetBatteryLevel() { return battery_level_; }
 
-    // 暂停/恢复电量更新（用于动作执行时屏蔽更新）
+    // Pause/resume battery updates (used to suppress updates during movement execution)
     static void PauseBatteryUpdate() { battery_update_paused_ = true; }
 
     static void ResumeBatteryUpdate() {

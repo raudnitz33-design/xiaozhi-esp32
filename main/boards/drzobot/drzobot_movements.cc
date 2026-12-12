@@ -20,7 +20,7 @@ float EaseOutCubic(float t) {
 Drzobot::Drzobot() {
     is_drzobot_resting_ = false;
     has_hands_ = false;
-    // 初始化所有舵机管脚为-1（未连接）
+    // Initialize all servo pins to -1 (not connected)
     for (int i = 0; i < SERVO_COUNT; i++) {
         servo_pins_[i] = -1;
         servo_trim_[i] = 0;
@@ -44,11 +44,32 @@ void Drzobot::Init(int left_leg, int right_leg, int left_foot, int right_foot, i
     servo_pins_[LEFT_HAND] = left_hand;
     servo_pins_[RIGHT_HAND] = right_hand;
 
-    // 检查是否有手部舵机
+    // Check if hand servos are present
     has_hands_ = (left_hand != -1 && right_hand != -1);
 
     AttachServos();
     is_drzobot_resting_ = false;
+}
+
+void Drzobot::InitNeck(int pin) {
+    neck_pin_ = pin;
+    if (pin != -1) {
+        neck_.Attach(pin);
+        neck_.SetTrim(neck_trim_);
+        neck_.SetPosition(90);
+    }
+}
+
+bool Drzobot::HasLegs() const {
+    return servo_pins_[LEFT_LEG] != -1 && servo_pins_[RIGHT_LEG] != -1 &&
+           servo_pins_[LEFT_FOOT] != -1 && servo_pins_[RIGHT_FOOT] != -1;
+}
+
+void Drzobot::SetNeckTrim(int trim) {
+    neck_trim_ = trim;
+    if (neck_pin_ != -1) {
+        neck_.SetTrim(trim);
+    }
 }
 
 ///////////////////////////////////////////////////////////////////
@@ -60,6 +81,10 @@ void Drzobot::AttachServos() {
             servo_[i].Attach(servo_pins_[i]);
         }
     }
+    if (neck_pin_ != -1) {
+        neck_.Attach(neck_pin_);
+        neck_.SetTrim(neck_trim_);
+    }
 }
 
 void Drzobot::DetachServos() {
@@ -67,6 +92,9 @@ void Drzobot::DetachServos() {
         if (servo_pins_[i] != -1) {
             servo_[i].Detach();
         }
+    }
+    if (neck_pin_ != -1) {
+        neck_.Detach();
     }
 }
 
@@ -195,13 +223,13 @@ void Drzobot::Execute(int amplitude[SERVO_COUNT], int offset[SERVO_COUNT], int p
 }
 
 //---------------------------------------------------------
-//-- Execute2: 使用绝对角度作为振荡中心
+//-- Execute2: Use absolute angles as oscillation centers
 //--  Parameters:
-//--    amplitude: 振幅数组（每个舵机的振荡幅度）
-//--    center_angle: 绝对角度数组（0-180度），作为振荡中心位置
-//--    period: 周期（毫秒）
-//--    phase_diff: 相位差数组（弧度）
-//--    steps: 步数/周期数（可为小数）
+//--    amplitude: Amplitude array (oscillation magnitude for each servo)
+//--    center_angle: Absolute angle array (0-180 degrees), used as the oscillation center
+//--    period: Period (milliseconds)
+//--    phase_diff: Phase difference array (radians)
+//--    steps: Number of steps/cycles (can be fractional)
 //---------------------------------------------------------
 void Drzobot::Execute2(int amplitude[SERVO_COUNT], int center_angle[SERVO_COUNT], int period,
                     double phase_diff[SERVO_COUNT], float steps = 1.0) {
@@ -209,7 +237,7 @@ void Drzobot::Execute2(int amplitude[SERVO_COUNT], int center_angle[SERVO_COUNT]
         SetRestState(false);
     }
 
-    // 将绝对角度转换为offset（offset = center_angle - 90）
+    // Convert absolute angles to offsets (offset = center_angle - 90)
     int offset[SERVO_COUNT];
     for (int i = 0; i < SERVO_COUNT; i++) {
         offset[i] = center_angle[i] - 90;
@@ -232,24 +260,24 @@ void Drzobot::Execute2(int amplitude[SERVO_COUNT], int center_angle[SERVO_COUNT]
 ///////////////////////////////////////////////////////////////////
 void Drzobot::Home(bool hands_down) {
     if (is_drzobot_resting_ == false) {  // Go to rest position only if necessary
-        // 为所有舵机准备初始位置值
+        // Prepare initial position values for all servos
         int homes[SERVO_COUNT];
         int max_delta = 0;
         for (int i = 0; i < SERVO_COUNT; i++) {
             if (i == LEFT_HAND || i == RIGHT_HAND) {
                 if (hands_down) {
-                    // 如果需要复位手部，设置为默认值
+                    // If hands need to be reset, set to default values
                     if (i == LEFT_HAND) {
                         homes[i] = HAND_HOME_POSITION;
                     } else {                                  // RIGHT_HAND
-                        homes[i] = 180 - HAND_HOME_POSITION;  // 右手镜像位置
+                        homes[i] = 180 - HAND_HOME_POSITION;  // Mirrored position for the right hand
                     }
                 } else {
-                    // 如果不需要复位手部，保持当前位置
+                    // If hands do not need to be reset, keep current position
                     homes[i] = servo_[i].GetPosition();
                 }
             } else {
-                // 腿部和脚部舵机始终复位
+                // Leg and foot servos are always reset
                 homes[i] = 90;
             }
 
@@ -258,12 +286,119 @@ void Drzobot::Home(bool hands_down) {
             }
         }
 
-        // 位移越大，归位时间越长，避免末端“急刹车”感
+        // The larger the displacement, the longer the homing time, to avoid a "sudden stop" feel at the end
         int home_time = std::clamp(500 + max_delta * 9, 500, 1700);
         MoveServos(home_time, homes);
+        if (neck_pin_ != -1) {
+            MoveNeck(90, home_time);   // MoveNeck cancels the resting state – it will be set after it
+        }
         is_drzobot_resting_ = true;
     }
 
+    vTaskDelay(pdMS_TO_TICKS(200));
+}
+
+void Drzobot::MoveNeck(int angle, int time) {
+    if (neck_pin_ == -1) return;
+    if (GetRestState() == true) {
+        SetRestState(false);
+    }
+    angle = std::min(std::max(angle, 0), 180);
+    if (time <= 10) {
+        neck_.SetPosition(angle);
+        vTaskDelay(pdMS_TO_TICKS(time));
+        return;
+    }
+    int start = neck_.GetPosition();
+    int steps = std::max(1, time / 10);
+    for (int step = 1; step <= steps; step++) {
+        float t = static_cast<float>(step) / static_cast<float>(steps);
+        float eased_t = EaseOutCubic(t);
+        float interpolated = start + (angle - start) * eased_t;
+        neck_.SetPosition(static_cast<int>(std::round(interpolated)));
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    neck_.SetPosition(angle);
+}
+
+void Drzobot::HeadLook(int dir, int period) {
+    if (neck_pin_ == -1) return;
+    int target = 90;
+    if (dir == LEFT) target = 150;
+    else if (dir == RIGHT) target = 30;
+    MoveNeck(target, period);
+}
+
+void Drzobot::HeadShake(int steps, int period) {
+    if (neck_pin_ == -1) return;
+    int step_time = std::max(150, period / 2);   // one head turn from one side to the other
+    for (int i = 0; i < steps; i++) {
+        MoveNeck(60, step_time);
+        MoveNeck(120, step_time);
+    }
+    MoveNeck(90, step_time);
+}
+
+void Drzobot::LookAround(int period) {
+    if (neck_pin_ == -1) return;
+    MoveNeck(150, period);
+    vTaskDelay(pdMS_TO_TICKS(400));
+    MoveNeck(30, period);
+    vTaskDelay(pdMS_TO_TICKS(400));
+    MoveNeck(90, period);
+}
+
+void Drzobot::WiggleServoPin(int pin) {
+    // Check if pin belongs to one of the six joints
+    for (int i = 0; i < SERVO_COUNT; i++) {
+        if (servo_pins_[i] == pin) {
+            int start = servo_[i].GetPosition();
+            servo_[i].SetPosition(std::min(180, start + 25));
+            vTaskDelay(pdMS_TO_TICKS(300));
+            servo_[i].SetPosition(std::max(0, start - 25));
+            vTaskDelay(pdMS_TO_TICKS(300));
+            servo_[i].SetPosition(start);
+            vTaskDelay(pdMS_TO_TICKS(300));
+            return;
+        }
+    }
+    // Check neck
+    if (pin == neck_pin_) {
+        int start = neck_.GetPosition();
+        neck_.SetPosition(std::min(180, start + 25));
+        vTaskDelay(pdMS_TO_TICKS(300));
+        neck_.SetPosition(std::max(0, start - 25));
+        vTaskDelay(pdMS_TO_TICKS(300));
+        neck_.SetPosition(start);
+        vTaskDelay(pdMS_TO_TICKS(300));
+        return;
+    }
+    // Pin not used by any joint – create a temporary Oscillator
+    {
+        Oscillator tmp;
+        tmp.Attach(pin);
+        tmp.SetPosition(90);
+        vTaskDelay(pdMS_TO_TICKS(300));
+        tmp.SetPosition(115);
+        vTaskDelay(pdMS_TO_TICKS(300));
+        tmp.SetPosition(65);
+        vTaskDelay(pdMS_TO_TICKS(300));
+        tmp.SetPosition(90);
+        vTaskDelay(pdMS_TO_TICKS(300));
+        tmp.Detach();
+    }
+}
+
+void Drzobot::ShowTrim(int joint) {
+    if (joint == SERVO_COUNT) {
+        MoveNeck(90, 300);
+        return;
+    }
+    if (joint < 0 || joint >= SERVO_COUNT) return;
+    int poloha = 90;
+    if (joint == LEFT_HAND) poloha = HAND_HOME_POSITION;
+    if (joint == RIGHT_HAND) poloha = 180 - HAND_HOME_POSITION;
+    MoveSingle(poloha, joint);
     vTaskDelay(pdMS_TO_TICKS(200));
 }
 
@@ -296,7 +431,7 @@ void Drzobot::Jump(float steps, int period) {
 //--    * steps:  Number of steps
 //--    * T : Period
 //--    * Dir: Direction: FORWARD / BACKWARD
-//--    * amount: 手部摆动幅度, 0表示不摆动
+//--    * amount: Hand swing amplitude, 0 means no swing
 //---------------------------------------------------------
 void Drzobot::Walk(float steps, int period, int dir, int amount) {
     //-- Oscillator parameters for walking
@@ -310,15 +445,15 @@ void Drzobot::Walk(float steps, int period, int dir, int amount) {
     int O[SERVO_COUNT] = {0, 0, 5, -5, HAND_HOME_POSITION - 90, HAND_HOME_POSITION};
     double phase_diff[SERVO_COUNT] = {0, 0, DEG2RAD(dir * -90), DEG2RAD(dir * -90), 0, 0};
 
-    // 如果amount>0且有手部舵机，设置手部振幅和相位
+    // If amount > 0 and hand servos are present, set hand amplitude and phase
     if (amount > 0 && has_hands_) {
-        // 手臂振幅使用传入的amount参数
+        // Arm amplitude uses the provided amount parameter
         A[LEFT_HAND] = amount;
         A[RIGHT_HAND] = amount;
 
-        // 左手与右腿同相，右手与左腿同相，使得机器人走路时手臂自然摆动
-        phase_diff[LEFT_HAND] = phase_diff[RIGHT_LEG];  // 左手与右腿同相
-        phase_diff[RIGHT_HAND] = phase_diff[LEFT_LEG];  // 右手与左腿同相
+        // Left hand in phase with right leg, right hand in phase with left leg, for natural arm swing while walking
+        phase_diff[LEFT_HAND] = phase_diff[RIGHT_LEG];  // Left hand in phase with right leg
+        phase_diff[RIGHT_HAND] = phase_diff[LEFT_LEG];  // Right hand in phase with left leg
     } else {
         A[LEFT_HAND] = 0;
         A[RIGHT_HAND] = 0;
@@ -334,7 +469,7 @@ void Drzobot::Walk(float steps, int period, int dir, int amount) {
 //--   * Steps: Number of steps
 //--   * T: Period
 //--   * Dir: Direction: LEFT / RIGHT
-//--   * amount: 手部摆动幅度, 0表示不摆动
+//--   * amount: Hand swing amplitude, 0 means no swing
 //---------------------------------------------------------
 void Drzobot::Turn(float steps, int period, int dir, int amount) {
     //-- Same coordination than for walking (see Drzobot::walk)
@@ -354,15 +489,15 @@ void Drzobot::Turn(float steps, int period, int dir, int amount) {
         A[1] = 30;
     }
 
-    // 如果amount>0且有手部舵机，设置手部振幅和相位
+    // If amount > 0 and hand servos are present, set hand amplitude and phase
     if (amount > 0 && has_hands_) {
-        // 手臂振幅使用传入的amount参数
+        // Arm amplitude uses the provided amount parameter
         A[LEFT_HAND] = amount;
         A[RIGHT_HAND] = amount;
 
-        // 转向时手臂摆动相位：左手与左腿同相，右手与右腿同相，增强转向效果
-        phase_diff[LEFT_HAND] = phase_diff[LEFT_LEG];    // 左手与左腿同相
-        phase_diff[RIGHT_HAND] = phase_diff[RIGHT_LEG];  // 右手与右腿同相
+        // Arm swing phase during turning: left hand in phase with left leg, right hand in phase with right leg, to enhance the turning effect
+        phase_diff[LEFT_HAND] = phase_diff[LEFT_LEG];    // Left hand in phase with left leg
+        phase_diff[RIGHT_HAND] = phase_diff[RIGHT_LEG];  // Right hand in phase with right leg
     } else {
         A[LEFT_HAND] = 0;
         A[RIGHT_HAND] = 0;
@@ -457,7 +592,7 @@ void Drzobot::ShakeLeg(int steps, int period, int dir) {
 }
 
 //---------------------------------------------------------
-//-- Drzobot movement: Sit (坐下)
+//-- Drzobot movement: Sit
 //---------------------------------------------------------
 void Drzobot::Sit() {
     int target[SERVO_COUNT] = {120, 60, 0, 180, 45, 135};
@@ -633,10 +768,10 @@ void Drzobot::Flapping(float steps, int period, int height, int dir) {
 }
 
 //---------------------------------------------------------
-//-- Drzobot gait: WhirlwindLeg (旋风腿)
+//-- Drzobot gait: WhirlwindLeg
 //--   Parameters:
 //--     steps: Number of steps
-//--     period: Period (建议100-800毫秒)
+//--     period: Period (recommended 100-800 ms)
 //--     amplitude: amplitude (Values between 20 - 40)
 //---------------------------------------------------------
 void Drzobot::WhirlwindLeg(float steps, int period, int amplitude) {
@@ -656,10 +791,10 @@ void Drzobot::WhirlwindLeg(float steps, int period, int amplitude) {
 }
 
 //---------------------------------------------------------
-//-- 手部动作: 举手
+//-- Hand action: Raise hand
 //--  Parameters:
-//--    period: 动作时间
-//--    dir: 方向 1=左手, -1=右手, 0=双手
+//--    period: Movement time
+//--    dir: Direction 1=left hand, -1=right hand, 0=both hands
 //---------------------------------------------------------
 void Drzobot::HandsUp(int period, int dir) {
     if (!has_hands_) {
@@ -683,10 +818,10 @@ void Drzobot::HandsUp(int period, int dir) {
 }
 
 //---------------------------------------------------------
-//-- 手部动作: 双手放下
+//-- Hand action: Lower hands
 //--  Parameters:
-//--    period: 动作时间
-//--    dir: 方向 1=左手, -1=右手, 0=双手
+//--    period: Movement time
+//--    dir: Direction 1=left hand, -1=right hand, 0=both hands
 //---------------------------------------------------------
 void Drzobot::HandsDown(int period, int dir) {
     if (!has_hands_) {
@@ -705,9 +840,9 @@ void Drzobot::HandsDown(int period, int dir) {
 }
 
 //---------------------------------------------------------
-//--  手部动作: 挥手
+//--  Hand action: Wave hand
 //--  Parameters:
-//--  dir: 方向 LEFT/RIGHT/BOTH
+//--  dir: Direction LEFT/RIGHT/BOTH
 //---------------------------------------------------------
 void Drzobot::HandWave(int dir) {
     if (!has_hands_) {
@@ -735,11 +870,11 @@ void Drzobot::HandWave(int dir) {
 
 
 //---------------------------------------------------------
-//-- 手部动作: 大风车
+//-- Hand action: Windmill
 //--  Parameters:
-//--    steps: 动作次数
-//--    period: 动作周期（毫秒）
-//--    amplitude: 振荡幅度（度）
+//--    steps: Number of repetitions
+//--    period: Movement period (ms)
+//--    amplitude: Oscillation amplitude (degrees)
 //---------------------------------------------------------
 void Drzobot::Windmill(float steps, int period, int amplitude) {
     if (!has_hands_) {
@@ -753,11 +888,11 @@ void Drzobot::Windmill(float steps, int period, int amplitude) {
 }
 
 //---------------------------------------------------------
-//-- 手部动作: 起飞
+//-- Hand action: Takeoff
 //--  Parameters:
-//--    steps: 动作次数
-//--    period: 动作周期（毫秒），数值越小速度越快
-//--    amplitude: 振荡幅度（度）
+//--    steps: Number of repetitions
+//--    period: Movement period (ms), smaller value means faster speed
+//--    amplitude: Oscillation amplitude (degrees)
 //---------------------------------------------------------
 void Drzobot::Takeoff(float steps, int period, int amplitude) {
     if (!has_hands_) {
@@ -773,11 +908,11 @@ void Drzobot::Takeoff(float steps, int period, int amplitude) {
 }
 
 //---------------------------------------------------------
-//-- 手部动作: 健身
+//-- Hand action: Fitness
 //--  Parameters:
-//--    steps: 动作次数
-//--    period: 动作周期（毫秒）
-//--    amplitude: 振荡幅度（度）
+//--    steps: Number of repetitions
+//--    period: Movement period (ms)
+//--    amplitude: Oscillation amplitude (degrees)
 //---------------------------------------------------------
 void Drzobot::Fitness(float steps, int period, int amplitude) {
     if (!has_hands_) {
@@ -797,10 +932,10 @@ void Drzobot::Fitness(float steps, int period, int amplitude) {
 }
 
 //---------------------------------------------------------
-//-- 手部动作: 打招呼
+//-- Hand action: Greeting
 //--  Parameters:
-//--    dir: 方向 LEFT=左手, RIGHT=右手
-//--    steps: 动作次数
+//--    dir: Direction LEFT=left hand, RIGHT=right hand
+//--    steps: Number of repetitions
 //---------------------------------------------------------
 void Drzobot::Greeting(int dir, float steps) {
     if (!has_hands_) {
@@ -826,10 +961,10 @@ void Drzobot::Greeting(int dir, float steps) {
 }
 
 //---------------------------------------------------------
-//-- 手部动作: 害羞
+//-- Hand action: Shy
 //--  Parameters:
-//--    dir: 方向 LEFT=左手, RIGHT=右手
-//--    steps: 动作次数
+//--    dir: Direction LEFT=left hand, RIGHT=right hand
+//--    steps: Number of repetitions
 //---------------------------------------------------------
 void Drzobot::Shy(int dir, float steps) {
     if (!has_hands_) {
@@ -855,7 +990,7 @@ void Drzobot::Shy(int dir, float steps) {
 }
 
 //---------------------------------------------------------
-//-- 手部动作: 广播体操
+//-- Hand action: Radio calisthenics
 //---------------------------------------------------------
 void Drzobot::RadioCalisthenics() {
     if (!has_hands_) {
@@ -887,7 +1022,7 @@ void Drzobot::RadioCalisthenics() {
 }
 
 //---------------------------------------------------------
-//-- 手部动作: 爱的魔力转圈圈
+//-- Hand action: Magic circle of love
 //---------------------------------------------------------
 void Drzobot::MagicCircle() {
     if (!has_hands_) {
@@ -902,50 +1037,50 @@ void Drzobot::MagicCircle() {
 }
 
 //---------------------------------------------------------
-//-- 展示动作：串联多个动作展示
+//-- Showcase action: Chains multiple actions for demonstration
 //---------------------------------------------------------
 void Drzobot::Showcase() {
     if (GetRestState() == true) {
         SetRestState(false);
     }
 
-    // 1. 往前走3步
+    // 1. Walk forward 3 steps
     Walk(3, 1000, FORWARD, 50);
     vTaskDelay(pdMS_TO_TICKS(500));
 
-    // 2. 挥挥手
+    // 2. Wave hand
     if (has_hands_) {
         HandWave(LEFT);
         vTaskDelay(pdMS_TO_TICKS(500));
     }
 
-    // 3. 跳舞（使用广播体操）
+    // 3. Dance (using radio calisthenics)
     if (has_hands_) {
         RadioCalisthenics();
         vTaskDelay(pdMS_TO_TICKS(500));
     }
 
-    // 4. 太空步
+    // 4. Moonwalk
     Moonwalker(3, 900, 25, LEFT);
     vTaskDelay(pdMS_TO_TICKS(500));
 
-    // 5. 摇摆
+    // 5. Swing
     Swing(3, 1000, 30);
     vTaskDelay(pdMS_TO_TICKS(500));
 
-    // 6. 起飞
+    // 6. Takeoff
     if (has_hands_) {
         Takeoff(5, 300, 40);
         vTaskDelay(pdMS_TO_TICKS(500));
     }
 
-    // 7. 健身
+    // 7. Fitness
     if (has_hands_) {
         Fitness(5, 1000, 25);
         vTaskDelay(pdMS_TO_TICKS(500));
     }
 
-    // 8. 往后走3步
+    // 8. Walk backward 3 steps
     Walk(3, 1000, BACKWARD, 50);
 }
 
