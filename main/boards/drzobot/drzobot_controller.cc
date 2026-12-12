@@ -762,6 +762,35 @@ public:
                 return vysledek;
             });
 
+        mcp_server.AddUserOnlyTool("self.drzobot.wifi_scan",
+            "Scans Wi-Fi networks around the robot (2.4 GHz only, takes about 2 seconds). "
+            "Strongest first; 'ulozena' marks networks the robot already knows.",
+            PropertyList(),
+            [](const PropertyList&) -> ReturnValue {
+                auto& wifi = WifiManager::GetInstance();
+                if (!wifi.IsConnected()) {
+                    return "Error: robot is not connected to Wi-Fi, scanning is not possible now.";
+                }
+                auto okoli = wifi.ScanNearby();
+                cJSON* koren = cJSON_CreateObject();
+                cJSON* site = cJSON_AddArrayToObject(koren, "site");
+                for (const auto& sit : okoli) {
+                    cJSON* p = cJSON_CreateObject();
+                    cJSON_AddStringToObject(p, "ssid", sit.ssid.c_str());
+                    cJSON_AddNumberToObject(p, "rssi", sit.rssi);
+                    cJSON_AddNumberToObject(p, "kanal", sit.channel);
+                    cJSON_AddBoolToObject(p, "otevrena", sit.open);
+                    cJSON_AddBoolToObject(p, "ulozena", NajdiSit(sit.ssid) >= 0);
+                    cJSON_AddItemToArray(site, p);
+                }
+                char* text = cJSON_PrintUnformatted(koren);
+                std::string vysledek = text ? text : "{}";
+                cJSON_free(text);
+                cJSON_Delete(koren);
+                ESP_LOGI(TAG, "Wi-Fi scan: %d networks", (int)okoli.size());
+                return vysledek;
+            });
+
         PropertyList pridat;
         pridat.AddProperty(Property("ssid", kPropertyTypeString));
         pridat.AddProperty(Property("password", kPropertyTypeString, std::string("")));
