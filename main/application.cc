@@ -1004,8 +1004,8 @@ void Application::HandleWakeWordDetectedEvent() {
 }
 
 void Application::GuardWakeWordEcho(const char* sentence) {
-#ifdef CONFIG_CUSTOM_WAKE_WORD_ECHO_GUARD
-    std::string stems = CONFIG_CUSTOM_WAKE_WORD_ECHO_GUARD;
+#ifdef CONFIG_WAKE_WORD_ECHO_GUARD
+    std::string stems = CONFIG_WAKE_WORD_ECHO_GUARD;
     if (stems.empty() || sentence == nullptr) {
         return;
     }

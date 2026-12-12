@@ -56,6 +56,6 @@
         "FLIGHT_MODE_OFF": "Letecký režim je vypnutý",
         "FLIGHT_MODE_ON": "Letecký režim je zapnutý",
         "MODEM_INIT_ERROR": "Chyba inicializace modemu",
-        "WAKE_HINT": "Řekni „Robote!“"
+        "WAKE_HINT": "Řekni „Computer!“"
     }
 }

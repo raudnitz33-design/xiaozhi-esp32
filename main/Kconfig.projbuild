@@ -1048,17 +1048,6 @@ config CUSTOM_WAKE_WORD_PHONEMES
         so a word the English model does not know (Czech "robote") can still be
         recognised. Leave empty to let the model spell CUSTOM_WAKE_WORD itself.
 
-config CUSTOM_WAKE_WORD_ECHO_GUARD
-    string "Ignore wake word while the device says it (stems)"
-    default ""
-    depends on USE_CUSTOM_WAKE_WORD
-    help
-        Optional. Semicolon-separated lowercase word stems (e.g. "robot;robůt").
-        Without device-side AEC the microphone hears the speaker, so a reply
-        that contains the wake word would interrupt itself. While a TTS sentence
-        containing one of these stems is playing, wake word detections are
-        ignored. Leave empty to disable.
-
 config CUSTOM_WAKE_WORD_THRESHOLD
     int "Custom Wake Word Threshold (%)"
     default 20
@@ -1083,6 +1072,17 @@ config WAKE_WORD_DETECTION_IN_LISTENING
         When enabled, the device can detect wake word during listening,
         which allows interrupting the current conversation.
         When disabled (default), wake word detection is turned off during listening.
+
+config WAKE_WORD_ECHO_GUARD
+    string "Ignore wake word while the device says it (stems)"
+    default ""
+    depends on USE_AFE_WAKE_WORD || USE_CUSTOM_WAKE_WORD
+    help
+        Optional. Semicolon-separated lowercase word stems (e.g. "computer;kompjůt").
+        Without device-side AEC the microphone hears the speaker, so a reply
+        that contains the wake word would interrupt itself. While a TTS sentence
+        containing one of these stems is playing, wake word detections are
+        ignored. Leave empty to disable.
 
 config USE_AUDIO_PROCESSOR
     bool "Enable AFE Audio Processing"
