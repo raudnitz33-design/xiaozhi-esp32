@@ -734,6 +734,9 @@ def read_custom_wake_word_from_sdkconfig(sdkconfig_path):
                 # Extract string value (remove quotes)
                 value = line.split('=', 1)[1].strip('"')
                 config_values['wake_word'] = value
+            elif 'CONFIG_CUSTOM_WAKE_WORD_PHONEMES=' in line and not line.startswith('#'):
+                value = line.split('=', 1)[1].strip('"')
+                config_values['phonemes'] = [v.strip() for v in value.split(';') if v.strip()]
             elif 'CONFIG_CUSTOM_WAKE_WORD_DISPLAY=' in line and not line.startswith('#'):
                 # Extract string value (remove quotes)
                 value = line.split('=', 1)[1].strip('"')
@@ -758,10 +761,24 @@ def read_custom_wake_word_from_sdkconfig(sdkconfig_path):
         return {
             'wake_word': config_values['wake_word'],
             'display': config_values['display'],
+            'phonemes': config_values.get('phonemes', []),
             'threshold': config_values['threshold'] / 100.0  # Convert to decimal (20 -> 0.2)
         }
     
     return None
+
+
+def wake_word_commands(custom_wake_word_config):
+    """MultiNet commands for the wake word: one per pronunciation when phonemes are given."""
+    word = custom_wake_word_config['wake_word']
+    display = custom_wake_word_config['display']
+    phonemes = custom_wake_word_config.get('phonemes') or []
+    if not phonemes:
+        return [{"command": word, "text": display, "action": "wake"}]
+    # MultiNet keys commands by their string, so every pronunciation needs its own.
+    return [{"command": word if i == 0 else f"{word} {i + 1}", "text": display,
+             "action": "wake", "phonemes": p}
+            for i, p in enumerate(phonemes)]
 
 
 def get_language_from_multinet_models(multinet_models):
@@ -1072,13 +1089,7 @@ def main():
             "language": language,
             "duration": 3000,  # Default duration in ms
             "threshold": custom_wake_word_config['threshold'],
-            "commands": [
-                {
-                    "command": custom_wake_word_config['wake_word'],
-                    "text": custom_wake_word_config['display'],
-                    "action": "wake"
-                }
-            ]
+            "commands": wake_word_commands(custom_wake_word_config)
         }
         print(f"  custom wake word: {custom_wake_word_config['wake_word']} ({custom_wake_word_config['display']})")
         print(f"  wake word language: {language}")

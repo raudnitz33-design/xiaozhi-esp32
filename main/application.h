@@ -7,6 +7,7 @@
 #include <esp_timer.h>
 
 #include <string>
+#include <atomic>
 #include <mutex>
 #include <deque>
 #include <memory>
@@ -159,6 +160,9 @@ private:
     bool pending_listening_start_ = false;  // Waiting for playback to drain before starting listening (auto mode)
     int clock_ticks_ = 0;
     TaskHandle_t activation_task_handle_ = nullptr;
+    // Until when (esp_timer µs) a wake word heard while speaking is the device's own voice.
+    std::atomic<int64_t> wake_echo_guard_until_us_{0};
+    void GuardWakeWordEcho(const char* sentence);
 
 
     // Event handlers

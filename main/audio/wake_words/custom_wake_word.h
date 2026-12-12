@@ -42,6 +42,9 @@ private:
         std::string command;
         std::string text;
         std::string action;
+        // Fonémy pro anglický MultiNet7 (abeceda z esp-sr tool/multinet_g2p.py).
+        // Prázdné = model si je odvodí z `command` sám (u češtiny nefunguje).
+        std::string phonemes;
     };
 
     // multinet 相关成员变量

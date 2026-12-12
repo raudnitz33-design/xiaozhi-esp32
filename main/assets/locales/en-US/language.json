@@ -56,6 +56,6 @@
         "DOWNLOAD_ASSETS_FAILED": "Failed to download assets",
         "LOADING_ASSETS": "Loading assets...",
         "HELLO_MY_FRIEND": "Hello, my friend!",
-        "WAKE_HINT": "Say “Hi ESP”"
+        "WAKE_HINT": "Say “Robot!”"
     }
 }

@@ -17,6 +17,7 @@
 #include <arpa/inet.h>
 #include <cJSON.h>
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <limits>
 
@@ -710,6 +711,7 @@ void Application::InitializeProtocol() {
                         glyphs.clear();
                     }
                     ESP_LOGI(TAG, "<< %s", text->valuestring);
+                    GuardWakeWordEcho(text->valuestring);
                     Schedule([display, message = std::string(text->valuestring),
                               glyphs = std::move(glyphs), bpp]() {
                         display->AddTextGlyphs(glyphs, bpp);
@@ -973,6 +975,12 @@ void Application::HandleWakeWordDetectedEvent() {
         StopNotification();
         BeginWakeWordInvoke(wake_word);
     } else if (state == kDeviceStateSpeaking || state == kDeviceStateListening) {
+        if (state == kDeviceStateSpeaking && esp_timer_get_time() < wake_echo_guard_until_us_.load()) {
+            // The sentence being played contains the wake word: that was our own voice.
+            ESP_LOGI(TAG, "Wake word ignored: the device is saying it itself");
+            audio_service_.EnableWakeWordDetection(true);
+            return;
+        }
         AbortSpeaking(kAbortReasonWakeWordDetected);
         // Clear send queue to avoid sending residues to server
         while (audio_service_.PopPacketFromSendQueue())
@@ -993,6 +1001,44 @@ void Application::HandleWakeWordDetectedEvent() {
         // Restart the activation check if the wake word is detected during activation
         SetDeviceState(kDeviceStateIdle);
     }
+}
+
+void Application::GuardWakeWordEcho(const char* sentence) {
+#ifdef CONFIG_CUSTOM_WAKE_WORD_ECHO_GUARD
+    std::string stems = CONFIG_CUSTOM_WAKE_WORD_ECHO_GUARD;
+    if (stems.empty() || sentence == nullptr) {
+        return;
+    }
+    std::string text(sentence);
+    size_t chars = 0;
+    for (auto& c : text) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if ((static_cast<unsigned char>(c) & 0xC0) != 0x80) {
+            chars++;  // count UTF-8 characters, not bytes
+        }
+    }
+    size_t start = 0;
+    while (start <= stems.size()) {
+        size_t end = stems.find(';', start);
+        std::string stem = stems.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        if (!stem.empty() && text.find(stem) != std::string::npos) {
+            // sentence_start arrives just before its audio; ~12 chars/s of speech
+            // plus a margin for playback buffering and the detector's window.
+            int64_t until = esp_timer_get_time() + static_cast<int64_t>(chars) * 80000 + 2000000;
+            int64_t previous = wake_echo_guard_until_us_.load();
+            while (until > previous && !wake_echo_guard_until_us_.compare_exchange_weak(previous, until)) {
+            }
+            ESP_LOGI(TAG, "Sentence contains '%s', wake word muted for this sentence", stem.c_str());
+            return;
+        }
+        if (end == std::string::npos) {
+            break;
+        }
+        start = end + 1;
+    }
+#else
+    (void)sentence;
+#endif
 }
 
 void Application::BeginWakeWordInvoke(const std::string& wake_word) {

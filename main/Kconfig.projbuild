@@ -1037,6 +1037,28 @@ config CUSTOM_WAKE_WORD_DISPLAY
     help
         Greeting sent to the server after wake word detection
 
+config CUSTOM_WAKE_WORD_PHONEMES
+    string "Custom Wake Word Phonemes (English MultiNet7)"
+    default ""
+    depends on USE_CUSTOM_WAKE_WORD
+    help
+        Optional. Semicolon-separated pronunciations of the wake word written in
+        the phoneme alphabet of esp-sr tool/multinet_g2p.py (e.g. "ReBeTf;RbBnT").
+        Each one becomes a separate MultiNet command with the same display text,
+        so a word the English model does not know (Czech "robote") can still be
+        recognised. Leave empty to let the model spell CUSTOM_WAKE_WORD itself.
+
+config CUSTOM_WAKE_WORD_ECHO_GUARD
+    string "Ignore wake word while the device says it (stems)"
+    default ""
+    depends on USE_CUSTOM_WAKE_WORD
+    help
+        Optional. Semicolon-separated lowercase word stems (e.g. "robot;robůt").
+        Without device-side AEC the microphone hears the speaker, so a reply
+        that contains the wake word would interrupt itself. While a TTS sentence
+        containing one of these stems is playing, wake word detections are
+        ignored. Leave empty to disable.
+
 config CUSTOM_WAKE_WORD_THRESHOLD
     int "Custom Wake Word Threshold (%)"
     default 20

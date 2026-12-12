@@ -9,6 +9,8 @@
 #include <esp_mn_speech_commands.h>
 #include <cJSON.h>
 
+#include <algorithm>
+
 #define TAG "CustomWakeWord"
 
 CustomWakeWord::CustomWakeWord()
@@ -70,9 +72,12 @@ void CustomWakeWord::ParseWakenetModelConfig() {
                     cJSON* command_name = cJSON_GetObjectItem(command, "command");
                     cJSON* text = cJSON_GetObjectItem(command, "text");
                     cJSON* action = cJSON_GetObjectItem(command, "action");
+                    cJSON* phonemes = cJSON_GetObjectItem(command, "phonemes");
                     if (cJSON_IsString(command_name) && cJSON_IsString(text) && cJSON_IsString(action)) {
-                        commands_.push_back({command_name->valuestring, text->valuestring, action->valuestring});
-                        ESP_LOGI(TAG, "Command: %s, Text: %s, Action: %s", command_name->valuestring, text->valuestring, action->valuestring);
+                        std::string phoneme_text = cJSON_IsString(phonemes) ? phonemes->valuestring : "";
+                        commands_.push_back({command_name->valuestring, text->valuestring, action->valuestring, phoneme_text});
+                        ESP_LOGI(TAG, "Command: %s, Text: %s, Action: %s, Phonemes: %s", command_name->valuestring,
+                                 text->valuestring, action->valuestring, phoneme_text.c_str());
                     }
                 }
             }
@@ -92,7 +97,7 @@ bool CustomWakeWord::Initialize(AudioCodec* codec, srmodel_list_t* models_list) 
         owns_models_ = models_ != nullptr;
 #ifdef CONFIG_CUSTOM_WAKE_WORD
         threshold_ = CONFIG_CUSTOM_WAKE_WORD_THRESHOLD / 100.0f;
-        commands_.push_back({CONFIG_CUSTOM_WAKE_WORD, CONFIG_CUSTOM_WAKE_WORD_DISPLAY, "wake"});
+        commands_.push_back({CONFIG_CUSTOM_WAKE_WORD, CONFIG_CUSTOM_WAKE_WORD_DISPLAY, "wake", ""});
 #endif
     } else {
         models_ = models_list;
@@ -121,10 +126,32 @@ bool CustomWakeWord::Initialize(AudioCodec* codec, srmodel_list_t* models_list) 
     multinet_->set_det_threshold(multinet_model_data_, threshold_);
     input_buffer_.reserve(multinet_->get_samp_chunksize(multinet_model_data_));
     esp_mn_commands_clear();
+    int accepted = 0;
     for (int i = 0; i < commands_.size(); i++) {
-        esp_mn_commands_add(i + 1, commands_[i].command.c_str());
+        // Slovo, které v modelu není (třeba české „robote“), jde zadat jen fonémy.
+        esp_err_t err = commands_[i].phonemes.empty()
+            ? esp_mn_commands_add(i + 1, commands_[i].command.c_str())
+            : esp_mn_commands_phoneme_add(i + 1, commands_[i].command.c_str(), commands_[i].phonemes.c_str());
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "Wake word '%s' (%s) rejected by multinet", commands_[i].command.c_str(),
+                     commands_[i].phonemes.c_str());
+        } else {
+            accepted++;
+        }
     }
-    esp_mn_commands_update();
+    if (accepted == 0 && !commands_.empty()) {
+        // Without any command the device would never wake up: let the model
+        // spell the first word itself rather than stay deaf.
+        ESP_LOGE(TAG, "No wake word pronunciation accepted, falling back to '%s'", commands_[0].command.c_str());
+        commands_[0].phonemes.clear();
+        esp_mn_commands_add(1, commands_[0].command.c_str());
+    }
+    esp_mn_error_t* mn_error = esp_mn_commands_update();
+    if (mn_error != nullptr) {
+        for (int i = 0; i < mn_error->num; i++) {
+            ESP_LOGE(TAG, "Invalid wake word command: %s", mn_error->phrases[i]->string);
+        }
+    }
     
     multinet_->print_active_speech_commands(multinet_model_data_);
 #if CONFIG_SEND_WAKE_WORD_DATA
@@ -145,7 +172,9 @@ std::vector<std::string> CustomWakeWord::GetWakeWords() const {
         return words;
     }
     for (const auto& command : commands_) {
-        if (command.action == "wake" && !command.text.empty()) {
+        // Jedno slovo může mít víc výslovností (víc příkazů se stejným textem).
+        if (command.action == "wake" && !command.text.empty() &&
+            std::find(words.begin(), words.end(), command.text) == words.end()) {
             words.push_back(command.text);
         }
     }
