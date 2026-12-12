@@ -22,6 +22,7 @@
 #include "power_manager.h"
 #include "system_reset.h"
 #include "websocket_control_server.h"
+#include "server_control_link.h"
 #include "wifi_board.h"
 
 #define TAG "Drzobot"
@@ -37,6 +38,9 @@ private:
     PowerManager* power_manager_;
     Button boot_button_;
     WebSocketControlServer* ws_control_server_;
+    // Robot se k serveru připojuje sám – server pak příkazy posílá tímto spojením
+    // (macOS nedovolí serveru na pozadí oslovit robota v místní síti).
+    ServerControlLink ctrl_link_;
     HardwareConfig hw_config_;
     AudioCodec* audio_codec_;
     i2c_master_bus_handle_t i2c_bus_;
@@ -356,6 +360,7 @@ private:
         vTaskDelay(pdMS_TO_TICKS(1000));
 
         InitializeWebSocketControlServer();
+        ctrl_link_.Start();
     }
 
     bool InitializeCamera() {

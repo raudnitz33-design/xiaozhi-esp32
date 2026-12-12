@@ -888,7 +888,7 @@ elseif(CONFIG_BOARD_TYPE_OTTO_ROBOT)
     set(BOARD_DIR "drzobot")
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_16_4)
     set(BUILTIN_ICON_FONT font_material_symbols_16_4)
-    set(DEFAULT_EMOJI_COLLECTION otto-gif)
+    # Drzobot kreslí obličej kódem – původní GIF emoji z Otta se do assets nebalí
 elseif(CONFIG_BOARD_TYPE_ELECTRON_BOT)
     set(BOARD_DIR "electron-bot")
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_20_4)
@@ -1110,7 +1110,12 @@ endif()
 
 # Define generation path
 set(LANG_JSON "${CMAKE_CURRENT_SOURCE_DIR}/assets/locales/${LANG_DIR}/language.json")
-set(LANG_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/assets/lang_config.h")
+# Drzobot: hlavička jazyka patří do složky stavby, ne do zdrojáků – jinak si stavby
+# pro různé jazyky (build/, build-en/) hlavičku navzájem přepisují.
+set(LANG_GEN_DIR "${CMAKE_BINARY_DIR}/lang_gen")
+set(LANG_HEADER "${LANG_GEN_DIR}/assets/lang_config.h")
+file(MAKE_DIRECTORY "${LANG_GEN_DIR}/assets")
+list(APPEND INCLUDE_DIRS "${LANG_GEN_DIR}")
 
 # Collect current language audio files
 file(GLOB LANG_SOUNDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/locales/${LANG_DIR}/*.ogg)
@@ -1309,6 +1314,8 @@ add_custom_command(
 add_custom_target(lang_header ALL
     DEPENDS ${LANG_HEADER}
 )
+# Drzobot: hlavička je ve složce stavby, takže překlad musí počkat, až vznikne
+add_dependencies(${COMPONENT_LIB} lang_header)
 
 # Find ESP-SR component dynamically
 find_component_by_pattern("espressif__esp-sr" ESP_SR_COMPONENT ESP_SR_COMPONENT_PATH)

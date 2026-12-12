@@ -10,6 +10,7 @@
 #include <cJSON.h>
 #include <esp_log.h>
 #include <esp_partition.h>
+#include <mdns.h>
 #include <esp_ota_ops.h>
 #include <esp_app_format.h>
 #include <esp_efuse.h>
@@ -97,7 +98,55 @@ std::string Ota::GetCheckVersionUrl() {
     if (url.empty()) {
         url = CONFIG_OTA_URL;
     }
-    return url;
+    return NahradMistniJmeno(url);
+}
+
+// Drzobot: server se hlásí jako drzobot.local. Zjednodušený dotaz lwIP (getaddrinfo)
+// na něj od knihovny zeroconf odpověď nedostane, proto se ptáme plnohodnotným mDNS.
+// Poslední nalezenou IP si pamatujeme (seznámí se s ní i nahrávání z webu), aby robot
+// našel server, i když mDNS v síti neprojde (VPN, router blokující multicast).
+std::string Ota::NahradMistniJmeno(const std::string& url) {
+    auto zacatek = url.find("://");
+    if (zacatek == std::string::npos) {
+        return url;
+    }
+    zacatek += 3;
+    auto konec = url.find_first_of(":/", zacatek);
+    std::string host = url.substr(zacatek, konec == std::string::npos ? std::string::npos : konec - zacatek);
+    const std::string pripona = ".local";
+    if (host.size() <= pripona.size() ||
+        host.compare(host.size() - pripona.size(), pripona.size(), pripona) != 0) {
+        return url;
+    }
+    std::string ip;
+    esp_err_t err = mdns_init();
+    if (err == ESP_OK || err == ESP_ERR_INVALID_STATE) {
+        esp_ip4_addr_t adresa = {};
+        std::string jmeno = host.substr(0, host.size() - pripona.size());
+        for (int pokus = 0; pokus < 3 && ip.empty(); pokus++) {
+            if (mdns_query_a(jmeno.c_str(), 2000, &adresa) == ESP_OK) {
+                char buf[16];
+                snprintf(buf, sizeof(buf), IPSTR, IP2STR(&adresa));
+                ip = buf;
+            }
+        }
+    }
+    Settings settings("drzobot", !ip.empty());
+    if (!ip.empty()) {
+        ESP_LOGI(TAG, "%s nalezen přes mDNS: %s", host.c_str(), ip.c_str());
+        if (settings.GetString("server_ip") != ip) {
+            settings.SetString("server_ip", ip);
+        }
+    } else {
+        ip = settings.GetString("server_ip");
+        if (ip.empty()) {
+            ESP_LOGW(TAG, "%s nenalezen a žádnou zapamatovanou adresu nemám", host.c_str());
+            return url;
+        }
+        ESP_LOGW(TAG, "%s nenalezen přes mDNS, zkouším poslední známou adresu %s",
+                 host.c_str(), ip.c_str());
+    }
+    return url.substr(0, zacatek) + ip + (konec == std::string::npos ? "" : url.substr(konec));
 }
 
 std::unique_ptr<Http> Ota::SetupHttp() {

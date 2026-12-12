@@ -58,6 +58,9 @@ def generate_header(lang_code, output_path):
         main_dir = os.path.dirname(main_dir)  # main
     project_dir = os.path.dirname(main_dir)  # 项目根目录
     assets_dir = os.path.join(main_dir, 'assets')
+    # Drzobot: hlavička se generuje do složky stavby, jazyky ale leží ve zdrojácích
+    if not os.path.isdir(os.path.join(assets_dir, 'locales')):
+        assets_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'main', 'assets')
     
     # 构建语言JSON文件路径
     input_path = os.path.join(assets_dir, 'locales', lang_code, 'language.json')

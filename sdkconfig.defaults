@@ -86,3 +86,6 @@ CONFIG_LV_BUILD_DEMOS=n
 # takže se nic nerozbije, když server změní IP nebo se přepne na jinou WiFi.
 CONFIG_MDNS_MAX_INTERFACES=3
 CONFIG_MDNS_MAX_SERVICES=10
+
+# --- Drzobot: robot mluví a píše česky (anglická stavba je v build-en) ---
+CONFIG_LANGUAGE_CS_CZ=y

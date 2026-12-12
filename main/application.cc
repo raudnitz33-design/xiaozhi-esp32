@@ -478,6 +478,32 @@ void Application::CheckAssetsVersion() {
     }
 }
 
+// Popis síťové chyby v jazyce firmwaru – knihovna sítě má texty jen anglicky
+static std::string PopisChyby(const NetworkError& err) {
+    if (strncmp(Lang::CODE, "cs", 2) != 0) {
+        return err.ToString();
+    }
+    const char* text;
+    switch (err.code) {
+        case NetworkErrc::DnsFailed: text = "nenašel jsem adresu serveru"; break;
+        case NetworkErrc::ConnectFailed: text = "server neodpovídá"; break;
+        case NetworkErrc::Timeout: text = "server neodpověděl včas"; break;
+        case NetworkErrc::NetworkUnavailable: text = "nejsem připojený k WiFi"; break;
+        case NetworkErrc::ServerDisconnected: text = "server ukončil spojení"; break;
+        case NetworkErrc::HttpFailed: text = "server vrátil chybu"; break;
+        case NetworkErrc::TlsFailed: text = "zabezpečené spojení selhalo"; break;
+        case NetworkErrc::InvalidArgument: text = "špatná adresa serveru"; break;
+        default: text = "chyba sítě"; break;
+    }
+    char buf[96];
+    if (err.native != 0) {
+        snprintf(buf, sizeof(buf), "%s (kód %d)", text, err.native);
+    } else {
+        snprintf(buf, sizeof(buf), "%s", text);
+    }
+    return buf;
+}
+
 void Application::CheckNewVersion() {
     const int MAX_RETRY = 10;
     int retry_count = 0;
@@ -499,7 +525,7 @@ void Application::CheckNewVersion() {
             const auto& err = check.error();
             char error_message[160];
             int error_message_length =
-                snprintf(error_message, sizeof(error_message), "%s", err.ToString().c_str());
+                snprintf(error_message, sizeof(error_message), "%s", PopisChyby(err).c_str());
             if (error_message_length < 0 ||
                 error_message_length >= static_cast<int>(sizeof(error_message))) {
                 snprintf(error_message, sizeof(error_message), "%s", err.Message());

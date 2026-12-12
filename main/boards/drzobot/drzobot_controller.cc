@@ -13,12 +13,18 @@
 #include "config.h"
 #include "mcp_server.h"
 #include "drzobot_movements.h"
+#include "drzobot_emoji_display.h"
 #include "power_manager.h"
 #include "sdkconfig.h"
 #include "settings.h"
 #include <wifi_manager.h>
 
 #define TAG "DrzobotController"
+
+// Deska Drzobot má vždy tento displej (drzobot.cc), proto static_cast
+static DrzobotEmojiDisplay* FaceDisplay() {
+    return static_cast<DrzobotEmojiDisplay*>(Board::GetInstance().GetDisplay());
+}
 
 class DrzobotController {
 private:
@@ -490,11 +496,14 @@ private:
     static constexpr const char* KLOUBY[POCET_SERV] = {
         "left_leg", "right_leg", "left_foot", "right_foot", "left_hand", "right_hand"};
     gpio_num_t konektory_[POCET_SERV];
-    int prirazeni_[POCET_SERV];
+    int prirazeni_[POCET_SERV];       // číslo konektoru, -1 = kloub nemá motor
+    int pocet_serv_ = 6;              // 4 = jen nohy, 6 = i ruce
+    int max_serv_ = 6;                // kolik konektorů deska má
 
-    static bool JePermutace(const int* p) {
+    // Klouby 0..pocet-1 musí mít každý jiný konektor 0–5
+    static bool JePlatne(const int* p, int pocet) {
         bool videno[POCET_SERV] = {};
-        for (int i = 0; i < POCET_SERV; i++) {
+        for (int i = 0; i < pocet; i++) {
             if (p[i] < 0 || p[i] >= POCET_SERV || videno[p[i]]) {
                 return false;
             }
@@ -509,25 +518,47 @@ private:
         bool vsechny_zapojene = true;
         for (int i = 0; i < POCET_SERV; i++) {
             konektory_[i] = piny[i];
-            prirazeni_[i] = i;
+            prirazeni_[i] = piny[i] == GPIO_NUM_NC ? -1 : i;
             vsechny_zapojene = vsechny_zapojene && piny[i] != GPIO_NUM_NC;
         }
         if (!vsechny_zapojene) {
-            return;     // deska bez některých serv – přehazovat nejde, platí výchozí
+            // deska bez některých serv – přehazovat nejde, platí výchozí
+            max_serv_ = pocet_serv_ = prirazeni_[4] < 0 || prirazeni_[5] < 0 ? 4 : 6;
+            return;
         }
         Settings settings("drzobot_servo", false);
+        int pocet = settings.GetInt("pocet", 6);
+        if (pocet != 4 && pocet != 6) {
+            pocet = 6;
+        }
         int ulozene[POCET_SERV];
         for (int i = 0; i < POCET_SERV; i++) {
             ulozene[i] = settings.GetInt(KLOUBY[i], i);
         }
-        if (JePermutace(ulozene)) {
+        if (JePlatne(ulozene, pocet)) {
             memcpy(prirazeni_, ulozene, sizeof(prirazeni_));
+            pocet_serv_ = pocet;
         } else {
             ESP_LOGW(TAG, "Přiřazení serv v NVS je neplatné, používám výchozí");
         }
+        if (pocet_serv_ == 4) {
+            prirazeni_[4] = prirazeni_[5] = -1;     // ruce nejsou
+        }
     }
 
-    gpio_num_t PinKloubu(int kloub) const { return konektory_[prirazeni_[kloub]]; }
+    gpio_num_t PinKloubu(int kloub) const {
+        return prirazeni_[kloub] < 0 ? GPIO_NUM_NC : konektory_[prirazeni_[kloub]];
+    }
+
+    // Vlastnosti po jedné, ať velký seznam neleží celý na zásobníku
+    static PropertyList ServoProperties() {
+        PropertyList pl;
+        pl.AddProperty(Property("pocet", kPropertyTypeInteger, 6, 4, 6));
+        for (int i = 0; i < POCET_SERV; i++) {
+            pl.AddProperty(Property(KLOUBY[i], kPropertyTypeInteger, i, 0, 5));
+        }
+        return pl;
+    }
 
     void LoadTrimsFromNVS() {
         Settings settings("otto_trims", false);
@@ -551,7 +582,7 @@ public:
         drzobot_.Init(PinKloubu(0), PinKloubu(1), PinKloubu(2),
                       PinKloubu(3), PinKloubu(4), PinKloubu(5));
 
-        has_hands_ = (hw_config.left_hand_pin != GPIO_NUM_NC && hw_config.right_hand_pin != GPIO_NUM_NC);
+        has_hands_ = (PinKloubu(4) != GPIO_NUM_NC && PinKloubu(5) != GPIO_NUM_NC);
         ESP_LOGI(TAG, "Drzobot: inicializace %s rukou", has_hands_ ? "带" : "不带");
         ESP_LOGI(TAG, "Zapojení serv (GPIO): LL=%d, RL=%d, LF=%d, RF=%d, LH=%d, RH=%d",
                  PinKloubu(0), PinKloubu(1), PinKloubu(2),
@@ -564,6 +595,69 @@ public:
         QueueAction(ACTION_HOME, 1, 1000, 1, 0);  // direction=1表示复位手部
 
         RegisterMcpTools();
+    }
+
+    // Samostatně, ať RegisterMcpTools nepřekročí limit velikosti zásobníku
+    // Vlastnosti po jedné, ať velký seznam neleží celý na zásobníku
+    static PropertyList FaceProperties() {
+        PropertyList pl;
+        pl.AddProperty(Property("screen", kPropertyTypeInteger, 0xEDE4CF, 0, 0xFFFFFF));
+        pl.AddProperty(Property("ink", kPropertyTypeInteger, 0x2A2724, 0, 0xFFFFFF));
+        pl.AddProperty(Property("accent", kPropertyTypeInteger, 0xB4533C, 0, 0xFFFFFF));
+        pl.AddProperty(Property("frame", kPropertyTypeInteger, 0x5E7D78, 0, 0xFFFFFF));
+        pl.AddProperty(Property("eye_shape", kPropertyTypeInteger, 0, 0, 3));
+        pl.AddProperty(Property("eye_size", kPropertyTypeInteger, 46, 16, 80));
+        pl.AddProperty(Property("eye_gap", kPropertyTypeInteger, 44, 24, 80));
+        pl.AddProperty(Property("highlight", kPropertyTypeInteger, 1, 0, 1));
+        pl.AddProperty(Property("brows", kPropertyTypeInteger, 1, 0, 1));
+        pl.AddProperty(Property("mouth", kPropertyTypeInteger, 2, 0, 3));
+        pl.AddProperty(Property("cheeks", kPropertyTypeInteger, 0, 0, 1));
+        pl.AddProperty(Property("frame_width", kPropertyTypeInteger, 6, 0, 16));
+        pl.AddProperty(Property("line", kPropertyTypeInteger, 5, 2, 10));
+        pl.AddProperty(Property("ulozit", kPropertyTypeBoolean, false));
+        return pl;
+    }
+
+    __attribute__((noinline)) void RegisterFaceTools(McpServer& mcp_server) {
+        // Vzhled obličeje – jen pro web (server je modelu nenabízí)
+        mcp_server.AddTool("self.drzobot.get_face", "Vrátí nastavení vzhledu obličeje (JSON).",
+            PropertyList(),
+            [](const PropertyList& properties) -> ReturnValue {
+                return FaceDisplay()->GetFaceStyle().ToJson();
+            });
+
+        mcp_server.AddTool("self.drzobot.set_face",
+            "Nastaví vzhled obličeje. Barvy jako číslo 0xRRGGBB. ulozit=true ho zapíše natrvalo.",
+            FaceProperties(),
+            [](const PropertyList& properties) -> ReturnValue {
+                FaceStyle st;
+                st.screen = properties["screen"].value<int>();
+                st.ink = properties["ink"].value<int>();
+                st.accent = properties["accent"].value<int>();
+                st.frame = properties["frame"].value<int>();
+                st.eye_shape = properties["eye_shape"].value<int>();
+                st.eye_size = properties["eye_size"].value<int>();
+                st.eye_gap = properties["eye_gap"].value<int>();
+                st.highlight = properties["highlight"].value<int>();
+                st.brows = properties["brows"].value<int>();
+                st.mouth = properties["mouth"].value<int>();
+                st.cheeks = properties["cheeks"].value<int>();
+                st.frame_width = properties["frame_width"].value<int>();
+                st.line = properties["line"].value<int>();
+                bool ulozit = properties["ulozit"].value<bool>();
+                FaceDisplay()->SetFaceStyle(st, ulozit);
+                return ulozit ? "Obličej uložen." : "Obličej nastaven (neuložen).";
+            });
+
+        mcp_server.AddTool("self.drzobot.face_emotion",
+            "Ukáže na obličeji výraz: neutral, happy, laughing, sad, angry, sleepy, surprised, "
+            "thinking, winking.",
+            PropertyList({Property("emotion", kPropertyTypeString, std::string("neutral"))}),
+            [](const PropertyList& properties) -> ReturnValue {
+                auto e = properties["emotion"].value<std::string>();
+                FaceDisplay()->SetEmotion(e.c_str());
+                return true;
+            });
     }
 
     void RegisterMcpTools() {
@@ -835,29 +929,33 @@ public:
                 for (int i = 0; i < POCET_SERV; i++) {
                     json += std::string(i ? "," : "") + std::to_string((int)konektory_[i]);
                 }
-                return json + "]}";
+                return json + "],\"pocet\":" + std::to_string(pocet_serv_) +
+                       ",\"max_pocet\":" + std::to_string(max_serv_) + "}";
             });
 
         mcp_server.AddTool("self.drzobot.set_servo_map",
-            "Uloží, který konektor (0-5) pohání který kloub, a restartuje robota. "
-            "Každý konektor smí být použitý jen jednou.",
-            PropertyList({Property("left_leg", kPropertyTypeInteger, 0, 0, 5),
-                          Property("right_leg", kPropertyTypeInteger, 1, 0, 5),
-                          Property("left_foot", kPropertyTypeInteger, 2, 0, 5),
-                          Property("right_foot", kPropertyTypeInteger, 3, 0, 5),
-                          Property("left_hand", kPropertyTypeInteger, 4, 0, 5),
-                          Property("right_hand", kPropertyTypeInteger, 5, 0, 5)}),
+            "Uloží počet motorů (4 = nohy, 6 = i ruce) a který konektor (0-5) pohání "
+            "který kloub, pak restartuje robota. Každý konektor smí být použitý jen jednou.",
+            ServoProperties(),
             [this](const PropertyList& properties) -> ReturnValue {
+                int pocet = properties["pocet"].value<int>();
+                if (pocet != 4 && pocet != 6) {
+                    return "Chyba: počet motorů musí být 4 nebo 6.";
+                }
+                if (pocet > max_serv_) {
+                    return "Chyba: tahle deska nemá konektory pro ruce.";
+                }
                 int nove[POCET_SERV];
                 for (int i = 0; i < POCET_SERV; i++) {
                     nove[i] = properties[KLOUBY[i]].value<int>();
                 }
-                if (!JePermutace(nove)) {
+                if (!JePlatne(nove, pocet)) {
                     return "Chyba: každý konektor smí pohánět jen jeden kloub.";
                 }
                 {
                     Settings settings("drzobot_servo", true);
-                    for (int i = 0; i < POCET_SERV; i++) {
+                    settings.SetInt("pocet", pocet);
+                    for (int i = 0; i < pocet; i++) {
                         settings.SetInt(KLOUBY[i], nove[i]);
                     }
                 }
@@ -871,6 +969,8 @@ public:
                 }, "restart_serva", 3072, nullptr, 5, nullptr);
                 return "Zapojení uloženo, robot se restartuje.";
             });
+
+        RegisterFaceTools(mcp_server);
 
         mcp_server.AddTool("self.drzobot.get_trims", "获取当前的舵机微调设置", PropertyList(),
                            [this](const PropertyList& properties) -> ReturnValue {

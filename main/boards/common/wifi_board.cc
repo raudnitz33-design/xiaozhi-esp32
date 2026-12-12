@@ -13,6 +13,7 @@
 #include <esp_log.h>
 #include <esp_mac.h>
 #include <esp_partition.h>
+#include <lwip/inet.h>
 #include <cstring>
 #include <utility>
 
@@ -71,7 +72,7 @@ static void PrevezmiWifiZNahrani() {
     if (strncmp(buf, HLAVICKA, sizeof(HLAVICKA) - 1) != 0) {
         return;     // prázdný (0xFF) nebo už převzatý oddíl
     }
-    std::string ssid, heslo;
+    std::string ssid, heslo, server;
     const char* radek = buf + sizeof(HLAVICKA) - 1;
     while (*radek != '\0' && (unsigned char)*radek != 0xFF) {
         const char* konec = strchr(radek, '\n');
@@ -83,10 +84,20 @@ static void PrevezmiWifiZNahrani() {
             ssid = r.substr(5);
         } else if (r.rfind("password=", 0) == 0) {
             heslo = r.substr(9);
+        } else if (r.rfind("server=", 0) == 0) {
+            server = r.substr(7);
         }
         radek = konec + 1;
     }
-    if (!ssid.empty() && ssid.size() <= 32 && heslo.size() <= 64) {
+    // IP serveru, ze kterého se nahrávalo – záloha, když nepůjde najít drzobot.local
+    in_addr ip;
+    if (!server.empty() && inet_aton(server.c_str(), &ip)) {
+        Settings("drzobot", true).SetString("server_ip", server);
+        ESP_LOGI(TAG, "Adresa serveru z nahrání firmwaru: %s", server.c_str());
+    }
+    if (ssid.empty()) {
+        // jen adresa serveru, WiFi se neměnila
+    } else if (ssid.size() <= 32 && heslo.size() <= 64) {
         auto& ssid_manager = SsidManager::GetInstance();
         ssid_manager.AddSsid(ssid, heslo);
         const auto& seznam = ssid_manager.GetSsidList();

@@ -14,7 +14,7 @@
         "DETECTING_MODULE": "Detekce modulu...",
         "REGISTERING_NETWORK": "Čekání na síť...",
         "CHECKING_NEW_VERSION": "Kontrola nové verze...",
-        "CHECK_NEW_VERSION_FAILED": "Kontrola nové verze selhala, opakování za %d sekund: %s",
+        "CHECK_NEW_VERSION_FAILED": "Hledám server, znovu za %d s: %s",
         "SWITCH_TO_WIFI_NETWORK": "Přepínání na Wi-Fi...",
         "SWITCH_TO_4G_NETWORK": "Přepínání na 4G...",
         "STANDBY": "Pohotovost",
@@ -24,7 +24,7 @@
         "CONNECTED_TO": "Připojeno k ",
         "LISTENING": "Naslouchání...",
         "SPEAKING": "Mluvení...",
-        "SERVER_NOT_FOUND": "Hledání dostupné služby",
+        "SERVER_NOT_FOUND": "Hledám server…",
         "SERVER_NOT_CONNECTED": "Nelze se připojit ke službě, zkuste to později",
         "SERVER_TIMEOUT": "Čas odpovědi vypršel",
         "SERVER_ERROR": "Odeslání selhalo, zkontrolujte síť",
@@ -55,6 +55,7 @@
         "CONNECTION_SUCCESSFUL": "Připojení úspěšné",
         "FLIGHT_MODE_OFF": "Letecký režim je vypnutý",
         "FLIGHT_MODE_ON": "Letecký režim je zapnutý",
-        "MODEM_INIT_ERROR": "Chyba inicializace modemu"
+        "MODEM_INIT_ERROR": "Chyba inicializace modemu",
+        "WAKE_HINT": "Řekni „Hi ESP“"
     }
 }
