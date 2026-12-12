@@ -424,8 +424,15 @@ void Application::CheckAssetsVersion() {
     auto& assets = Assets::GetInstance();
 
     if (!assets.partition_valid()) {
-        ESP_LOGW(TAG, "Assets partition is disabled for board %s", BOARD_NAME);
-        return;
+        // An empty or damaged partition (e.g. a robot that only ever got xiaozhi.bin
+        // over WiFi) must still accept a requested download, otherwise it can never
+        // be repaired without a cable and has no wake word models.
+        Settings pending("assets", false);
+        if (!assets.partition_present() || pending.GetString("download_url").empty()) {
+            ESP_LOGW(TAG, "Assets partition is disabled for board %s", BOARD_NAME);
+            return;
+        }
+        ESP_LOGW(TAG, "Assets partition is empty or damaged, downloading assets to repair it");
     }
 
     Settings settings("assets", true);
