@@ -794,6 +794,7 @@ void DrzobotEmojiDisplay::LoadColorTuning() {
     tuning_.gamma = Clamp(s.GetInt("gama", 2), 0, 3);
     tuning_.tabulka = Clamp(s.GetInt("tab", 0), 0, 2);
     tuning_.sytost = Clamp(s.GetInt("syt", 100), 50, 200);
+    tuning_.obnova = Clamp(s.GetInt("fr", 111), 39, 119);
     g_sytost = tuning_.sytost / 100.0f;
     ApplyPanelTuning();
 }
@@ -802,9 +803,15 @@ void DrzobotEmojiDisplay::ApplyPanelTuning() {
     if (panel_io_ == nullptr) return;
     uint8_t g = kGamset[tuning_.gamma];
     esp_lcd_panel_io_tx_param(panel_io_, 0x26, &g, 1);
-    // ST7789 FRCTRL2: refresh 111 Hz instead of the default 60 Hz – at 60 Hz the panel
-    // visibly shimmers (especially dark backgrounds) and beats with the backlight.
-    uint8_t fr = 0x01;
+    // ST7789 FRCTRL2: panel refresh rate chosen on the web (default 111 Hz instead of the
+    // panel's 60 Hz). Nearest supported rate not above the requested one.
+    static const struct { int hz; uint8_t kod; } kObnova[] = {
+        {119, 0x00}, {111, 0x01}, {99, 0x03}, {90, 0x05}, {82, 0x07},
+        {75, 0x09},  {69, 0x0B},  {60, 0x0F}, {50, 0x15}, {39, 0x1F}};
+    uint8_t fr = 0x1F;
+    for (const auto& o : kObnova) {
+        if (o.hz <= tuning_.obnova) { fr = o.kod; break; }
+    }
     esp_lcd_panel_io_tx_param(panel_io_, 0xC6, &fr, 1);
     if (tuning_.tabulka > 0) {
         esp_lcd_panel_io_tx_param(panel_io_, 0xE0, kGamaPlus[tuning_.tabulka - 1], 14);
@@ -818,6 +825,7 @@ bool DrzobotEmojiDisplay::SetColorTuning(const ColorTuning& in, bool save) {
     t.gamma = Clamp(in.gamma, 0, 3);
     t.tabulka = Clamp(in.tabulka, 0, 2);
     t.sytost = Clamp(in.sytost, 50, 200);
+    t.obnova = Clamp(in.obnova, 39, 119);
     bool restart = t.tabulka == 0 && tabulka_poslana_;
     {
         DisplayLockGuard lock(this);
@@ -835,6 +843,7 @@ bool DrzobotEmojiDisplay::SetColorTuning(const ColorTuning& in, bool save) {
         s.SetInt("gama", t.gamma);
         s.SetInt("tab", t.tabulka);
         s.SetInt("syt", t.sytost);
+        s.SetInt("fr", t.obnova);
     }
     return restart;
 }

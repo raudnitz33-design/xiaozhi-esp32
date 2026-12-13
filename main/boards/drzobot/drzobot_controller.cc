@@ -861,16 +861,19 @@ public:
             [this](const PropertyList&) -> ReturnValue {
                 auto t = FaceDisplay()->GetColorTuning();
                 return "{\"gamma\":" + std::to_string(t.gamma) + ",\"tabulka\":" +
-                       std::to_string(t.tabulka) + ",\"sytost\":" + std::to_string(t.sytost) + "}";
+                       std::to_string(t.tabulka) + ",\"sytost\":" + std::to_string(t.sytost) +
+                       ",\"obnova\":" + std::to_string(t.obnova) + "}";
             });
 
         PropertyList pl;
         pl.AddProperty(Property("gamma", kPropertyTypeInteger, 2, 0, 3));
         pl.AddProperty(Property("tabulka", kPropertyTypeInteger, 0, 0, 2));
         pl.AddProperty(Property("sytost", kPropertyTypeInteger, 100, 50, 200));
+        pl.AddProperty(Property("obnova", kPropertyTypeInteger, 111, 39, 119));
         pl.AddProperty(Property("save", kPropertyTypeBoolean, false));
         mcp_server.AddUserOnlyTool("self.drzobot.set_display_colors",
-            "Sets display colors immediately (gamma 0-3, table 0-2, saturation 50-200 %); "
+            "Sets display colors immediately (gamma 0-3, table 0-2, saturation 50-200 %, "
+            "refresh 39-119 Hz); "
             "save = remember after restart.",
             pl,
             [this](const PropertyList& properties) -> ReturnValue {
@@ -878,6 +881,7 @@ public:
                 t.gamma = properties["gamma"].value<int>();
                 t.tabulka = properties["tabulka"].value<int>();
                 t.sytost = properties["sytost"].value<int>();
+                t.obnova = properties["obnova"].value<int>();
                 bool save = properties["save"].value<bool>();
                 bool restart = FaceDisplay()->SetColorTuning(t, save);
                 if (restart) return "Default display table will return after robot restart.";

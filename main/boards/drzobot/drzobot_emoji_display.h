@@ -56,6 +56,7 @@ class DrzobotEmojiDisplay : public SpiLcdDisplay {
         int gamma = 2;
         int tabulka = 0;
         int sytost = 100;
+        int obnova = 111;  // panel refresh in Hz (ST7789 FRCTRL2), 39–119
     };
     ColorTuning GetColorTuning() const { return tuning_; }
     // Returns true when the change takes effect only after restart (return to panel table)
