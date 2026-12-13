@@ -42,10 +42,18 @@ public:
     bool HasNeck() const { return neck_pin_ != -1; }
     bool HasLegs() const;
     void SetNeckTrim(int trim);
+    // joint 0..5 = servos, SERVO_COUNT = neck; angles are final servo angles (after trim)
+    void SetJointLimits(int joint, int min_angle, int max_angle);
+    // Slowly moves one joint home -> min -> max -> home, to check where it rubs.
+    void SweepJoint(int joint, int min_angle, int max_angle);
 
     //-- Attach & detach functions
     void AttachServos();
     void DetachServos();
+    // Turns one joint's servo off (no PWM = no force, no buzzing); SERVO_COUNT = neck, -1 = all.
+    void RelaxJoint(int joint);
+    // Turns relaxed servos back on before the next movement.
+    void WakeServos();
 
     //-- Oscillator Trims
     void SetTrims(int left_leg, int right_leg, int left_foot, int right_foot, int left_hand = 0,

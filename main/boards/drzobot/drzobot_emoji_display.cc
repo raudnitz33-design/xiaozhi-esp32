@@ -108,6 +108,7 @@ void DrzobotEmojiDisplay::SetFaceStyle(const FaceStyle& in, bool save) {
         eye_h_right_.Set(st.eye_size);
         ApplyFaceColors();
         if (face_obj_ != nullptr) {
+            last_frame_sig_ = 0;
             lv_obj_invalidate(face_obj_);
         }
     }
@@ -381,8 +382,24 @@ void DrzobotEmojiDisplay::Tick() {
         hint_end_ms_ = 0;
     }
 
+    // Redraw only when the picture actually changes. Invalidating the whole face every tick
+    // sent the full 240x240 frame over SPI ~33x per second in 20-line strips, which showed
+    // as constant flicker/tearing even when the face was still.
     if (face_obj_ != nullptr && !lv_obj_has_flag(face_obj_, LV_OBJ_FLAG_HIDDEN)) {
-        lv_obj_invalidate(face_obj_);
+        const float hodnoty[] = {eye_h_left_.current, eye_h_right_.current, look_x_.current,
+                                 look_y_.current,     lid_tired_.current,   lid_angry_.current,
+                                 lid_sad_.current,    brow_raise_.current,  mouth_open_.current};
+        uint32_t sig = 2166136261u;
+        auto mix = [&sig](int32_t v) { sig = (sig ^ (uint32_t)v) * 16777619u; };
+        for (float v : hodnoty) mix((int32_t)lroundf(v * 2.0f));  // half-pixel steps
+        mix((int32_t)mood_);
+        mix(wifi_bars_);
+        mix(listening_ ? 1 : 0);
+        mix(speaking_ ? 1 : 0);
+        if (sig != last_frame_sig_) {
+            last_frame_sig_ = sig;
+            lv_obj_invalidate(face_obj_);
+        }
     }
 }
 
@@ -797,6 +814,7 @@ bool DrzobotEmojiDisplay::SetColorTuning(const ColorTuning& in, bool save) {
         ApplyPanelTuning();
         ApplyFaceColors();
         if (face_obj_ != nullptr) {
+            last_frame_sig_ = 0;
             lv_obj_invalidate(face_obj_);
         }
     }

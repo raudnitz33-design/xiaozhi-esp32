@@ -75,6 +75,7 @@ private:
         ACTION_HEAD_SHAKE = 31, // Shake head
         ACTION_LOOK_AROUND = 32,// Look around
         ACTION_SHOW_TRIM = 33,  // After calibration, moves only the given joint (direction = joint)
+        ACTION_TEST_RANGE = 34, // Slow sweep of one joint across its safe range (direction = joint)
         ACTION_HOME = 17,
         ACTION_SERVO_SEQUENCE = 18,  // Servo sequence (user-programmed)
         ACTION_WHIRLWIND_LEG = 19    // Whirlwind leg
@@ -90,6 +91,7 @@ private:
         while (true) {
             if (xQueueReceive(controller->action_queue_, &params, pdMS_TO_TICKS(1000)) == pdTRUE) {
                 ESP_LOGI(TAG, "Executing action: %d", params.action_type);
+                controller->drzobot_.WakeServos();   // servos turned off from the web come back on
                 PowerManager::PauseBatteryUpdate();  // Pause battery updates when action starts
                 controller->is_action_in_progress_ = true;
                 if (params.action_type == ACTION_SERVO_SEQUENCE) {
@@ -436,11 +438,19 @@ private:
                         case ACTION_SHOW_TRIM:
                             controller->drzobot_.ShowTrim(params.direction);
                             break;
+                        case ACTION_TEST_RANGE:
+                            if (params.direction >= 0 && params.direction < POCET_KLOUBU) {
+                                controller->drzobot_.SweepJoint(params.direction,
+                                    controller->limity_[params.direction][0],
+                                    controller->limity_[params.direction][1]);
+                            }
+                            break;
                     }
                     if(params.action_type != ACTION_SIT &&
                        params.action_type != ACTION_TEST_MOTOR &&
                        params.action_type != ACTION_HEAD_LOOK &&
-                       params.action_type != ACTION_SHOW_TRIM){
+                       params.action_type != ACTION_SHOW_TRIM &&
+                       params.action_type != ACTION_TEST_RANGE){
                         if (params.action_type != ACTION_HOME && params.action_type != ACTION_SERVO_SEQUENCE) {
                             UBaseType_t pending_actions =
                                 uxQueueMessagesWaiting(controller->action_queue_);
@@ -482,8 +492,35 @@ private:
                  speed, direction, amount);
 
         DrzobotActionParams params = {action_type, steps, speed, direction, amount, ""};
-        xQueueSend(action_queue_, &params, portMAX_DELAY);
+        // Never block the MCP handler: with a full queue it would stop answering everything.
+        if (xQueueSend(action_queue_, &params, pdMS_TO_TICKS(200)) != pdTRUE) {
+            ESP_LOGW(TAG, "Action queue full, dropping action %d", action_type);
+        }
         StartActionTaskIfNeeded();
+    }
+
+    // Servo angle of a joint in its home position (must match Drzobot::Home / ShowTrim).
+    static int HomeAngle(const std::string& kloub) {
+        constexpr int kHandHome = 45;   // HAND_HOME_POSITION in drzobot_movements.cc
+        if (kloub == "left_hand") return kHandHome;
+        if (kloub == "right_hand") return 180 - kHandHome;
+        return 90;
+    }
+
+    // Setup commands from the web (motor test, calibration) must respond at once,
+    // not after a dance the model queued while talking.
+    void PreemptActions() {
+        if (!is_action_in_progress_ && uxQueueMessagesWaiting(action_queue_) == 0) {
+            return;
+        }
+        ESP_LOGI(TAG, "Setup command: dropping running and queued actions");
+        if (action_task_handle_ != nullptr) {
+            vTaskDelete(action_task_handle_);
+            action_task_handle_ = nullptr;
+        }
+        is_action_in_progress_ = false;
+        PowerManager::ResumeBatteryUpdate();
+        xQueueReset(action_queue_);
     }
 
     void QueueServoSequence(const char* servo_sequence_json) {
@@ -513,7 +550,9 @@ private:
         
         ESP_LOGD(TAG, "Sequence queued: %s", params.servo_sequence_json);
         
-        xQueueSend(action_queue_, &params, portMAX_DELAY);
+        if (xQueueSend(action_queue_, &params, pdMS_TO_TICKS(200)) != pdTRUE) {
+            ESP_LOGW(TAG, "Action queue full, dropping servo sequence");
+        }
         StartActionTaskIfNeeded();
     }
 
@@ -617,8 +656,29 @@ private:
         return pl;
     }
 
+    // Safe range of each joint's final servo angle (index as KLOUBY), default the full 0-180.
+    int limity_[POCET_KLOUBU][2];
+
+    void LoadLimitsFromNVS() {
+        Settings settings("drzobot_limits", false);
+        for (int i = 0; i < POCET_KLOUBU; i++) {
+            int lo = settings.GetInt(std::string(KLOUBY[i]) + "_min", 0);
+            int hi = settings.GetInt(std::string(KLOUBY[i]) + "_max", 180);
+            if (lo < 0 || hi > 180 || hi - lo < 10) { lo = 0; hi = 180; }
+            limity_[i][0] = lo;
+            limity_[i][1] = hi;
+            drzobot_.SetJointLimits(i, lo, hi);
+        }
+    }
+
+    // Current trims of all joints (index as KLOUBY), including unsaved tries from the web.
+    int trimy_[POCET_KLOUBU] = {0};
+
     void LoadTrimsFromNVS() {
         Settings settings("otto_trims", false);
+        for (int i = 0; i < POCET_KLOUBU; i++) {
+            trimy_[i] = settings.GetInt(KLOUBY[i], 0);
+        }
 
         int left_leg = settings.GetInt("left_leg", 0);
         int right_leg = settings.GetInt("right_leg", 0);
@@ -651,6 +711,7 @@ public:
                  PinKloubu(3), PinKloubu(4), PinKloubu(5), PinKloubu(6));
 
         LoadTrimsFromNVS();
+        LoadLimitsFromNVS();
 
         action_queue_ = xQueueCreate(10, sizeof(DrzobotActionParams));
 
@@ -691,6 +752,66 @@ public:
         return -1;
     }
 
+    int IndexKloubu(const std::string& jmeno) {
+        for (int i = 0; i < POCET_KLOUBU; i++) {
+            if (jmeno == KLOUBY[i]) return i;
+        }
+        return -1;
+    }
+
+    __attribute__((noinline)) void RegisterLimitTools(McpServer& mcp_server) {
+        PropertyList pl;
+        pl.AddProperty(Property("servo_type", kPropertyTypeString, "left_leg"));
+        pl.AddProperty(Property("min", kPropertyTypeInteger, 0, 0, 180));
+        pl.AddProperty(Property("max", kPropertyTypeInteger, 180, 0, 180));
+        mcp_server.AddUserOnlyTool("self.drzobot.set_limits",
+            "Saves the safe range (final servo angle 0-180) of one joint; no movement goes outside it.",
+            pl,
+            [this](const PropertyList& properties) -> ReturnValue {
+                int i = IndexKloubu(properties["servo_type"].value<std::string>());
+                if (i < 0) return "Error: unknown joint.";
+                int lo = properties["min"].value<int>();
+                int hi = properties["max"].value<int>();
+                if (hi - lo < 10) return "Error: the range must be at least 10 degrees wide.";
+                {
+                    Settings settings("drzobot_limits", true);
+                    settings.SetInt(std::string(KLOUBY[i]) + "_min", lo);
+                    settings.SetInt(std::string(KLOUBY[i]) + "_max", hi);
+                }
+                limity_[i][0] = lo;
+                limity_[i][1] = hi;
+                drzobot_.SetJointLimits(i, lo, hi);
+                ESP_LOGI(TAG, "Range of %s set to %d-%d", KLOUBY[i], lo, hi);
+                return "Range saved.";
+            });
+
+        mcp_server.AddUserOnlyTool("self.drzobot.relax",
+            "Turns a joint's servo off (no force, stops buzzing); servo_type 'all' = every servo. "
+            "It turns on again with the next movement.",
+            PropertyList({Property("servo_type", kPropertyTypeString, "all")}),
+            [this](const PropertyList& properties) -> ReturnValue {
+                std::string jmeno = properties["servo_type"].value<std::string>();
+                int i = jmeno == "all" ? -1 : IndexKloubu(jmeno);
+                if (jmeno != "all" && i < 0) return "Error: unknown joint.";
+                PreemptActions();
+                drzobot_.RelaxJoint(i);
+                ESP_LOGI(TAG, "Servo off: %s", jmeno.c_str());
+                return "Motor off.";
+            });
+
+        mcp_server.AddUserOnlyTool("self.drzobot.test_range",
+            "Slowly moves one joint to both ends of its safe range and back, to check for rubbing.",
+            PropertyList({Property("servo_type", kPropertyTypeString, "left_leg")}),
+            [this](const PropertyList& properties) -> ReturnValue {
+                int i = IndexKloubu(properties["servo_type"].value<std::string>());
+                if (i < 0) return "Error: unknown joint.";
+                if (prirazeni_[i] < 0) return "Error: this joint has no motor.";
+                PreemptActions();
+                QueueAction(ACTION_TEST_RANGE, 1, 0, i, 0);
+                return "Testing range.";
+            });
+    }
+
     __attribute__((noinline)) void RegisterMotorTools(McpServer& mcp_server) {
         mcp_server.AddUserOnlyTool("self.drzobot.test_motor",
             "Tests one motor (connector 0-5).",
@@ -700,6 +821,7 @@ public:
                 if (motor >= max_serv_) {
                     return "Error: board only has " + std::to_string(max_serv_) + " connectors.";
                 }
+                PreemptActions();
                 QueueAction(ACTION_TEST_MOTOR, 1, 0, motor, 0);
                 return "Moving motor " + std::to_string(motor + 1) + ".";
             });
@@ -1111,69 +1233,57 @@ public:
             "self.drzobot.set_trim",
             "Calibrate a single servo position. Sets the trim parameter for the specified servo to adjust the robot's initial standing posture; the setting is saved permanently."
             "servo_type: servo type (left_leg/right_leg/left_foot/right_foot/left_hand/right_hand/neck); "
-            "trim_value: trim value (-50 to 50 degrees)",
+            "trim_value: shift from the joint's home angle in degrees; home + trim must stay within 0-180",
             PropertyList({Property("servo_type", kPropertyTypeString, "left_leg"),
-                          Property("trim_value", kPropertyTypeInteger, 0, -50, 50)}),
+                          Property("trim_value", kPropertyTypeInteger, 0, -180, 180),
+                          Property("save", kPropertyTypeBoolean, true)}),
             [this](const PropertyList& properties) -> ReturnValue {
                 std::string servo_type = properties["servo_type"].value<std::string>();
                 int trim_value = properties["trim_value"].value<int>();
+                // save=false: only try the angle (web preview); kept until restart or the next save.
+                bool ulozit = properties["save"].value<bool>();
 
                 ESP_LOGI(TAG, "Setting servo trim: %s = %d degrees", servo_type.c_str(), trim_value);
 
-                // Get all current trim values
-                Settings settings("otto_trims", true);
-                int left_leg = settings.GetInt("left_leg", 0);
-                int right_leg = settings.GetInt("right_leg", 0);
-                int left_foot = settings.GetInt("left_foot", 0);
-                int right_foot = settings.GetInt("right_foot", 0);
-                int left_hand = settings.GetInt("left_hand", 0);
-                int right_hand = settings.GetInt("right_hand", 0);
-                int neck = settings.GetInt("neck", 0);
+                // The web sets the absolute servo angle (0-180); the trim is its distance from home.
+                int home = HomeAngle(servo_type);
+                if (home + trim_value < 0 || home + trim_value > 180) {
+                    return "Error: joint angle must be between 0 and 180 degrees.";
+                }
 
-                // Update the specified servo's trim value
-                if (servo_type == "left_leg") {
-                    left_leg = trim_value;
-                    settings.SetInt("left_leg", left_leg);
-                } else if (servo_type == "right_leg") {
-                    right_leg = trim_value;
-                    settings.SetInt("right_leg", right_leg);
-                } else if (servo_type == "left_foot") {
-                    left_foot = trim_value;
-                    settings.SetInt("left_foot", left_foot);
-                } else if (servo_type == "right_foot") {
-                    right_foot = trim_value;
-                    settings.SetInt("right_foot", right_foot);
-                } else if (servo_type == "left_hand") {
-                    if (!has_hands_) {
-                        return "Error: robot does not have hand servos configured.";
-                    }
-                    left_hand = trim_value;
-                    settings.SetInt("left_hand", left_hand);
-                } else if (servo_type == "right_hand") {
-                    if (!has_hands_) {
-                        return "Error: robot does not have hand servos configured.";
-                    }
-                    right_hand = trim_value;
-                    settings.SetInt("right_hand", right_hand);
-                } else if (servo_type == "neck") {
-                    if (!drzobot_.HasNeck()) {
-                        return "Error: robot does not have a neck servo configured.";
-                    }
-                    neck = trim_value;
-                    settings.SetInt("neck", neck);
-                } else {
+                // Other joints keep their current trims (also unsaved tries) – reading them
+                // from NVS here used to undo a try on another joint.
+                int k = IndexKloubu(servo_type);
+                if (k < 0) {
                     return "Error: invalid servo type, please use: left_leg, right_leg, left_foot, "
                            "right_foot, left_hand, right_hand, neck";
                 }
+                if ((k == 4 || k == 5) && !has_hands_) {
+                    return "Error: robot does not have hand servos configured.";
+                }
+                if (k == 6 && !drzobot_.HasNeck()) {
+                    return "Error: robot does not have a neck servo configured.";
+                }
+                trimy_[k] = trim_value;
+                if (ulozit) {
+                    Settings settings("otto_trims", true);
+                    settings.SetInt(KLOUBY[k], trim_value);
+                }
+                int left_leg = trimy_[0], right_leg = trimy_[1], left_foot = trimy_[2],
+                    right_foot = trimy_[3], left_hand = trimy_[4], right_hand = trimy_[5],
+                    neck = trimy_[6];
 
                 drzobot_.SetTrims(left_leg, right_leg, left_foot, right_foot, left_hand, right_hand);
                 drzobot_.SetNeckTrim(neck);
                 // Shows only the calibrated joint in a straight position (previously the robot jumped
                 // and moved other motors as well).
-                int kloub = 0;
-                while (kloub < POCET_KLOUBU && servo_type != KLOUBY[kloub]) kloub++;
-                QueueAction(ACTION_SHOW_TRIM, 1, 0, kloub, 0);
+                PreemptActions();
+                QueueAction(ACTION_SHOW_TRIM, 1, 0, k, 0);
 
+                if (!ulozit) {
+                    return "Servo " + servo_type + " trim set to " + std::to_string(trim_value) +
+                           " degrees, not saved yet.";
+                }
                 return "Servo " + servo_type + " trim set to " + std::to_string(trim_value) +
                        " degrees, saved permanently.";
             });
@@ -1238,6 +1348,7 @@ public:
         RegisterWifiTools(mcp_server);
         RegisterColorTools(mcp_server);
         RegisterMotorTools(mcp_server);
+        RegisterLimitTools(mcp_server);
 
         mcp_server.AddTool("self.drzobot.get_trims", "Get current servo trim settings.", PropertyList(),
                            [this](const PropertyList& properties) -> ReturnValue {
@@ -1258,7 +1369,19 @@ public:
                                    ",\"right_foot\":" + std::to_string(right_foot) +
                                    ",\"left_hand\":" + std::to_string(left_hand) +
                                    ",\"right_hand\":" + std::to_string(right_hand) +
-                                   ",\"neck\":" + std::to_string(neck) + "}";
+                                   ",\"neck\":" + std::to_string(neck) +
+                                   // home angle of each joint: absolute angle = home + trim
+                                   ",\"home\":{\"left_leg\":90,\"right_leg\":90,\"left_foot\":90,"
+                                   "\"right_foot\":90,\"left_hand\":" + std::to_string(HomeAngle("left_hand")) +
+                                   ",\"right_hand\":" + std::to_string(HomeAngle("right_hand")) +
+                                   ",\"neck\":90}";
+                               result += ",\"limits\":{";
+                               for (int i = 0; i < POCET_KLOUBU; i++) {
+                                   result += std::string(i ? "," : "") + "\"" + KLOUBY[i] + "\":[" +
+                                             std::to_string(limity_[i][0]) + "," +
+                                             std::to_string(limity_[i][1]) + "]";
+                               }
+                               result += "}}";
 
                                ESP_LOGI(TAG, "Get trim settings: %s", result.c_str());
                                return result;

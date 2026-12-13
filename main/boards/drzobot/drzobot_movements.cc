@@ -65,6 +65,40 @@ bool Drzobot::HasLegs() const {
            servo_pins_[LEFT_FOOT] != -1 && servo_pins_[RIGHT_FOOT] != -1;
 }
 
+void Drzobot::SetJointLimits(int joint, int min_angle, int max_angle) {
+    if (joint == SERVO_COUNT) {
+        neck_.SetLimits(min_angle, max_angle);
+    } else if (joint >= 0 && joint < SERVO_COUNT) {
+        servo_[joint].SetLimits(min_angle, max_angle);
+    }
+}
+
+void Drzobot::SweepJoint(int joint, int min_angle, int max_angle) {
+    Oscillator* servo = nullptr;
+    if (joint == SERVO_COUNT) {
+        if (neck_pin_ != -1) servo = &neck_;
+    } else if (joint >= 0 && joint < SERVO_COUNT && servo_pins_[joint] != -1) {
+        servo = &servo_[joint];
+    }
+    if (servo == nullptr) return;
+    if (GetRestState()) SetRestState(false);
+    int trim = servo->GetTrim();
+    int home = std::min(std::max(servo->GetPosition() + trim, min_angle), max_angle);
+    // 2 degrees every 25 ms = about 80 degrees per second, slow enough to see and hear rubbing
+    auto move = [&](int from, int to) {
+        int step = from < to ? 2 : -2;
+        for (int a = from; step > 0 ? a < to : a > to; a += step) {
+            servo->SetPosition(a - trim);
+            vTaskDelay(pdMS_TO_TICKS(25));
+        }
+        servo->SetPosition(to - trim);
+        vTaskDelay(pdMS_TO_TICKS(400));
+    };
+    move(home, min_angle);
+    move(min_angle, max_angle);
+    move(max_angle, home);
+}
+
 void Drzobot::SetNeckTrim(int trim) {
     neck_trim_ = trim;
     if (neck_pin_ != -1) {
@@ -82,6 +116,30 @@ void Drzobot::AttachServos() {
         }
     }
     if (neck_pin_ != -1) {
+        neck_.Attach(neck_pin_);
+        neck_.SetTrim(neck_trim_);
+    }
+}
+
+void Drzobot::RelaxJoint(int joint) {
+    for (int i = 0; i < SERVO_COUNT; i++) {
+        if ((joint == -1 || joint == i) && servo_pins_[i] != -1) {
+            servo_[i].Detach();
+        }
+    }
+    if ((joint == -1 || joint == SERVO_COUNT) && neck_pin_ != -1) {
+        neck_.Detach();
+    }
+}
+
+void Drzobot::WakeServos() {
+    for (int i = 0; i < SERVO_COUNT; i++) {
+        if (servo_pins_[i] != -1 && !servo_[i].IsAttached()) {
+            servo_[i].Attach(servo_pins_[i]);
+            servo_[i].SetTrim(servo_trim_[i]);
+        }
+    }
+    if (neck_pin_ != -1 && !neck_.IsAttached()) {
         neck_.Attach(neck_pin_);
         neck_.SetTrim(neck_trim_);
     }

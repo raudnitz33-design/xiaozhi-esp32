@@ -32,6 +32,7 @@ public:
     Oscillator(int trim = 0);
     ~Oscillator();
     void Attach(int pin, bool rev = false);
+    bool IsAttached() const { return is_attached_; }
     void Detach();
 
     void SetA(unsigned int amplitude) { amplitude_ = amplitude; };
@@ -39,6 +40,8 @@ public:
     void SetPh(double Ph) { phase0_ = Ph; };
     void SetT(unsigned int period);
     void SetTrim(int trim) { trim_ = trim; };
+    // Safe range of the servo angle (after trim); no movement goes outside it.
+    void SetLimits(int min_angle, int max_angle) { min_angle_ = min_angle; max_angle_ = max_angle; };
     void SetLimiter(int diff_limit) { diff_limit_ = diff_limit; };
     void DisableLimiter() { diff_limit_ = 0; };
     int GetTrim() { return trim_; };
@@ -67,6 +70,8 @@ private:
     int pos_;                       //-- Current servo pos
     int pin_;                       //-- Pin where the servo is connected
     int trim_;                      //-- Calibration offset
+    int min_angle_ = 0;             //-- Safe range of the final servo angle
+    int max_angle_ = 180;
     double phase_;                  //-- Current phase
     double inc_;                    //-- Increment of phase
     double number_samples_;         //-- Number of samples

@@ -114,6 +114,7 @@ class DrzobotEmojiDisplay : public SpiLcdDisplay {
     int64_t next_look_ms_ = 0;
     int64_t next_mouth_ms_ = 0;
     int64_t next_wifi_ms_ = 0;
+    uint32_t last_frame_sig_ = 0;  // signature of the last drawn face; redraw only on change
     int wifi_bars_ = 0;           // 0 = no WiFi, 1–3 = signal strength
     int64_t emotion_end_ms_ = 0;  // after expiry the face returns to neutral
 
