@@ -43,14 +43,15 @@ static lv_color_t Hex(uint32_t c) {
 static int Clamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 std::string FaceStyle::ToJson() const {
-    char buf[320];
+    char buf[400];
     snprintf(buf, sizeof(buf),
              "{\"screen\":%lu,\"ink\":%lu,\"accent\":%lu,\"frame\":%lu,\"eye_shape\":%d,"
              "\"eye_size\":%d,\"eye_gap\":%d,\"highlight\":%d,\"brows\":%d,\"mouth\":%d,"
-             "\"cheeks\":%d,\"frame_width\":%d,\"line\":%d}",
+             "\"cheeks\":%d,\"frame_width\":%d,\"line\":%d,\"teeth\":%d,\"nose\":%d,"
+             "\"ears\":%d,\"whiskers\":%d}",
              (unsigned long)screen, (unsigned long)ink, (unsigned long)accent,
              (unsigned long)frame, eye_shape, eye_size, eye_gap, highlight, brows, mouth, cheeks,
-             frame_width, line);
+             frame_width, line, teeth, nose, ears, whiskers);
     return buf;
 }
 
@@ -79,6 +80,10 @@ void DrzobotEmojiDisplay::LoadFaceStyle() {
     style_.cheeks = Clamp(s.GetInt("chk", d.cheeks), 0, 1);
     style_.frame_width = Clamp(s.GetInt("fw", d.frame_width), 0, 16);
     style_.line = Clamp(s.GetInt("line", d.line), 2, 10);
+    style_.teeth = Clamp(s.GetInt("tth", d.teeth), 0, 3);
+    style_.nose = Clamp(s.GetInt("nos", d.nose), 0, 4);
+    style_.ears = Clamp(s.GetInt("ear", d.ears), 0, 6);
+    style_.whiskers = Clamp(s.GetInt("whs", d.whiskers), 0, 1);
 }
 
 FaceStyle DrzobotEmojiDisplay::GetFaceStyle() {
@@ -101,6 +106,10 @@ void DrzobotEmojiDisplay::SetFaceStyle(const FaceStyle& in, bool save) {
     st.cheeks = Clamp(st.cheeks, 0, 1);
     st.frame_width = Clamp(st.frame_width, 0, 16);
     st.line = Clamp(st.line, 2, 10);
+    st.teeth = Clamp(st.teeth, 0, 3);
+    st.nose = Clamp(st.nose, 0, 4);
+    st.ears = Clamp(st.ears, 0, 6);
+    st.whiskers = Clamp(st.whiskers, 0, 1);
     {
         DisplayLockGuard lock(this);
         style_ = st;
@@ -127,6 +136,10 @@ void DrzobotEmojiDisplay::SetFaceStyle(const FaceStyle& in, bool save) {
         s.SetInt("chk", st.cheeks);
         s.SetInt("fw", st.frame_width);
         s.SetInt("line", st.line);
+        s.SetInt("tth", st.teeth);
+        s.SetInt("nos", st.nose);
+        s.SetInt("ear", st.ears);
+        s.SetInt("whs", st.whiskers);
     }
 }
 
@@ -452,6 +465,120 @@ void DrzobotEmojiDisplay::Rect(lv_layer_t* layer, int32_t x1, int32_t y1, int32_
     lv_draw_rect(layer, &d, &a);
 }
 
+// ---------- animal features and teeth (style_.ears / nose / whiskers / teeth) ----------
+
+static void Trojuhelnik(lv_layer_t* layer, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t x2,
+                        int32_t y2, uint32_t color) {
+    lv_draw_triangle_dsc_t t;
+    lv_draw_triangle_dsc_init(&t);
+    t.color = Hex(color);
+    t.opa = LV_OPA_COVER;
+    t.p[0] = {(lv_value_precise_t)x0, (lv_value_precise_t)y0};
+    t.p[1] = {(lv_value_precise_t)x1, (lv_value_precise_t)y1};
+    t.p[2] = {(lv_value_precise_t)x2, (lv_value_precise_t)y2};
+    lv_draw_triangle(layer, &t);
+}
+
+void DrzobotEmojiDisplay::DrawAnimal(lv_layer_t* layer, int32_t cx, int32_t cy, int32_t ey, int32_t my) {
+    const uint32_t ink = style_.ink, acc = style_.accent, scr = style_.screen;
+    const int32_t ln = LV_MAX(style_.line - 1, 2);
+    // Ears sit in the band between the screen top and the eyebrows; the top corners
+    // belong to the status and WiFi icons, so ears stay above the eyes.
+    const int32_t band_top = cy - 120 + style_.frame_width + 6;
+    const int32_t band_bot = LV_MAX(ey - style_.eye_size / 2 - 20, band_top + 18);
+    const int32_t ear_h = LV_MIN(band_bot - band_top, 32);
+    const int32_t inner_edge = 120 - style_.frame_width - 12;  // half width usable for floppy ears
+
+    for (int side = -1; side <= 1; side += 2) {
+        int32_t ex = cx + side * (style_.eye_gap + 6);
+        int32_t by = band_bot, ty = band_bot - ear_h;
+        switch (style_.ears) {
+            case 1:  // cat: pointy ear with a pink inside
+                Trojuhelnik(layer, ex - 15, by, ex + 15, by, ex + side * 4, ty, ink);
+                Trojuhelnik(layer, ex - 8, by - 3, ex + 8, by - 3, ex + side * 3, ty + 10, acc);
+                break;
+            case 2:  // pig: small ear tilted outward
+                Trojuhelnik(layer, ex - 16 * side, by, ex + 12 * side, by, ex + 14 * side, by - 28, ink);
+                Trojuhelnik(layer, ex - 9 * side, by - 4, ex + 7 * side, by - 4, ex + 10 * side, by - 20, acc);
+                break;
+            case 3:  // bear: round ear
+                Rect(layer, ex - 16, by - 30, ex + 16, by + 2, LV_RADIUS_CIRCLE, ink);
+                Rect(layer, ex - 10, by - 24, ex + 10, by - 4, LV_RADIUS_CIRCLE, acc);
+                break;
+            case 4: {  // bunny: tall ear, may reach the screen top
+                int32_t top = band_top;
+                Rect(layer, ex - 9, top, ex + 9, by + 4, LV_RADIUS_CIRCLE, ink);
+                Rect(layer, ex - 5, top + 5, ex + 5, by - 2, LV_RADIUS_CIRCLE, acc);
+                break;
+            }
+            case 5: {  // dog: floppy ear hanging beside the eye
+                int32_t off = LV_MIN(style_.eye_gap + (int32_t)EyeWidth() / 2 + 16, inner_edge);
+                int32_t fx = cx + side * off;
+                Rect(layer, fx - 10, ey - 32, fx + 10, ey + 26, LV_RADIUS_CIRCLE, ink);
+                break;
+            }
+            case 6:  // owl: feather tuft
+                Line(layer, ex - side * 2, by, ex + side * 12, by - 24, ink, ln + 2);
+                Line(layer, ex - side * 10, by, ex + side * 4, by - 20, ink, ln + 2);
+                break;
+            default:
+                break;
+        }
+    }
+
+    const int32_t ny = (ey + my) / 2 + 4;
+    switch (style_.nose) {
+        case 1:  // pig snout
+            Rect(layer, cx - 19, ny - 13, cx + 19, ny + 13, LV_RADIUS_CIRCLE, ink);
+            Rect(layer, cx - 16, ny - 10, cx + 16, ny + 10, LV_RADIUS_CIRCLE, acc);
+            Rect(layer, cx - 9, ny - 4, cx - 3, ny + 5, LV_RADIUS_CIRCLE, ink);
+            Rect(layer, cx + 3, ny - 4, cx + 9, ny + 5, LV_RADIUS_CIRCLE, ink);
+            break;
+        case 2:  // small triangle nose (cat, bunny)
+            Trojuhelnik(layer, cx - 8, ny - 5, cx + 8, ny - 5, cx, ny + 6, ink);
+            Trojuhelnik(layer, cx - 5, ny - 3, cx + 5, ny - 3, cx, ny + 3, acc);
+            break;
+        case 3:  // big dog/bear nose with a highlight
+            Rect(layer, cx - 12, ny - 8, cx + 12, ny + 8, LV_RADIUS_CIRCLE, ink);
+            Rect(layer, cx - 6, ny - 5, cx - 1, ny - 1, LV_RADIUS_CIRCLE, scr);
+            break;
+        case 4:  // owl beak
+            Trojuhelnik(layer, cx - 8, ny - 8, cx + 8, ny - 8, cx, ny + 8, ink);
+            break;
+        default:
+            break;
+    }
+
+    if (style_.whiskers) {
+        for (int side = -1; side <= 1; side += 2) {
+            int32_t sx = cx + side * 16;
+            for (int f = -1; f <= 1; f++) {
+                Line(layer, sx, ny + 2 + f * 3, sx + side * 28, ny + 2 + f * 8, ink, 2);
+            }
+        }
+    }
+}
+
+// Teeth hang from the upper lip at height `lip`.
+void DrzobotEmojiDisplay::DrawTeeth(lv_layer_t* layer, int32_t mx, int32_t lip) {
+    const uint32_t ink = style_.ink, scr = style_.screen;
+    auto fang = [&](int32_t fx) {
+        Trojuhelnik(layer, fx - 6, lip - 1, fx + 6, lip - 1, fx, lip + 12, ink);
+        Trojuhelnik(layer, fx - 3, lip + 1, fx + 3, lip + 1, fx, lip + 8, scr);
+    };
+    switch (style_.teeth) {
+        case 1: fang(mx + 9); break;
+        case 2: fang(mx - 9); fang(mx + 9); break;
+        case 3:  // two big front teeth
+            Rect(layer, mx - 9, lip - 1, mx + 9, lip + 12, 3, ink);
+            Rect(layer, mx - 7, lip + 1, mx - 1, lip + 10, 2, scr);
+            Rect(layer, mx + 1, lip + 1, mx + 7, lip + 10, 2, scr);
+            break;
+        default:
+            break;
+    }
+}
+
 // Small ink icons in the top corners: left – microphone (listening) / speaker
 // (speaking), right – WiFi – solid with signal strength, or pale crossed out when disconnected.
 // Line with transparency (Line() draws only fully opaque)
@@ -594,6 +721,8 @@ void DrzobotEmojiDisplay::DrawFace(lv_layer_t* layer) {
     int32_t bounce = mood_ == Mood::kLaughing ? (int32_t)(3 * sinf(NowMs() / 70.0f)) : 0;
     int32_t ex_off = (int32_t)look_x_.current;
     int32_t ey = cy - 14 + (int32_t)look_y_.current + bounce;
+    int32_t my = cy + 40 + (int32_t)look_y_.current / 3 + bounce;
+    DrawAnimal(layer, cx + ex_off / 2, cy, ey, my);
     for (int side = 0; side < 2; side++) {
         bool left = side == 0;
         int32_t ex = cx + (left ? -style_.eye_gap : style_.eye_gap) + ex_off;
@@ -602,7 +731,7 @@ void DrzobotEmojiDisplay::DrawFace(lv_layer_t* layer) {
             DrawBrow(layer, left, ex, ey);
         }
     }
-    DrawMouth(layer, cx + ex_off / 3, cy + 40 + (int32_t)look_y_.current / 3 + bounce);
+    DrawMouth(layer, cx + ex_off / 3, my);
 }
 
 void DrzobotEmojiDisplay::DrawEye(lv_layer_t* layer, bool left, int32_t ex, int32_t ey) {
@@ -697,6 +826,7 @@ void DrzobotEmojiDisplay::DrawMouth(lv_layer_t* layer, int32_t mx, int32_t my) {
 
     if (speaking_ && style_.mouth != 0 && open > 2) {
         Rect(layer, mx - 11, my - open / 2, mx + 11, my + open / 2, LV_RADIUS_CIRCLE, ink);
+        DrawTeeth(layer, mx, my - open / 2);
         return;
     }
     switch (mood_) {
@@ -705,6 +835,7 @@ void DrzobotEmojiDisplay::DrawMouth(lv_layer_t* layer, int32_t mx, int32_t my) {
             Arc(layer, mx, my - 6, 16, 0, 180, style_.accent, 16);
             Arc(layer, mx, my - 6, 16, 0, 180, ink, lw - 1);
             Line(layer, mx - 16, my - 6, mx + 16, my - 6, ink, lw - 1);
+            DrawTeeth(layer, mx, my - 6);
             return;
         case Mood::kSurprised:
             Arc(layer, mx, my, 7, 0, 360, ink, lw - 1);
@@ -721,6 +852,7 @@ void DrzobotEmojiDisplay::DrawMouth(lv_layer_t* layer, int32_t mx, int32_t my) {
             return;
         case Mood::kHappy:
             Arc(layer, mx, my - 12, 17, 25, 155, ink, lw);
+            DrawTeeth(layer, mx, my + 2);
             return;
         default:
             break;
@@ -733,6 +865,9 @@ void DrzobotEmojiDisplay::DrawMouth(lv_layer_t* layer, int32_t mx, int32_t my) {
             Arc(layer, mx + 7, my - 4, 7, 20, 160, ink, lw - 1);
             break;
         default: break;
+    }
+    if (style_.mouth != 0) {
+        DrawTeeth(layer, mx, my);
     }
 }
 

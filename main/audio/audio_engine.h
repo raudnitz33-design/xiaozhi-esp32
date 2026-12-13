@@ -21,6 +21,8 @@ public:
     virtual void EnableWakeWordDetection(bool enable) = 0;
     virtual void EnableVoiceProcessing(bool enable) = 0;
     virtual void EnableDeviceAec(bool enable) = 0;
+    // Citlivost probouzecího slova 1 (nejméně) – 5 (nejvíc), 3 = výchozí práh modelu.
+    virtual bool SetWakeWordSensitivity(int level) { (void)level; return false; }
 
     virtual bool HasWakeWord() const = 0;
     virtual bool IsWakeWordDetectionEnabled() const = 0;

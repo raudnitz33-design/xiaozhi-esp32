@@ -864,6 +864,10 @@ void AudioService::SetModelsList(srmodel_list_t* models_list) {
     models_list_ = models_list;
 }
 
+bool AudioService::SetWakeWordSensitivity(int level) {
+    return audio_engine_initialized_ && audio_engine_->SetWakeWordSensitivity(level);
+}
+
 bool AudioService::IsAfeWakeWord() {
     return audio_engine_initialized_ && audio_engine_->IsAfeWakeWord();
 }

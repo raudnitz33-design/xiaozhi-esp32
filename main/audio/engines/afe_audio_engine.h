@@ -31,6 +31,7 @@ public:
     void EnableWakeWordDetection(bool enable) override;
     void EnableVoiceProcessing(bool enable) override;
     void EnableDeviceAec(bool enable) override;
+    bool SetWakeWordSensitivity(int level) override;
 
     bool HasWakeWord() const override;
     bool IsWakeWordDetectionEnabled() const override;

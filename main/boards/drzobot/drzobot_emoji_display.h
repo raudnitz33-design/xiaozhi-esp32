@@ -23,6 +23,10 @@ struct FaceStyle {
     int cheeks = 0;              // cheeks
     int frame_width = 6;         // 0 = no frame
     int line = 5;                // ink line thickness
+    int teeth = 0;               // 0 none, 1 side fang, 2 vampire fangs, 3 buck teeth
+    int nose = 0;                // 0 none, 1 pig snout, 2 small (cat/bunny), 3 dog/bear, 4 owl beak
+    int ears = 0;                // 0 none, 1 cat, 2 pig, 3 bear, 4 bunny, 5 floppy dog, 6 owl tufts
+    int whiskers = 0;            // whiskers next to the nose
 
     std::string ToJson() const;
 };
@@ -85,6 +89,8 @@ class DrzobotEmojiDisplay : public SpiLcdDisplay {
     void DrawEye(lv_layer_t* layer, bool left, int32_t ex, int32_t ey);
     void DrawBrow(lv_layer_t* layer, bool left, int32_t ex, int32_t ey);
     void DrawMouth(lv_layer_t* layer, int32_t mx, int32_t my);
+    void DrawAnimal(lv_layer_t* layer, int32_t cx, int32_t cy, int32_t ey, int32_t my);
+    void DrawTeeth(lv_layer_t* layer, int32_t mx, int32_t lip);
     void Line(lv_layer_t* layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2, uint32_t color,
               int32_t width);
     void Arc(lv_layer_t* layer, int32_t x, int32_t y, int32_t r, int32_t a1, int32_t a2,

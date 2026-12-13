@@ -764,6 +764,10 @@ public:
         pl.AddProperty(Property("cheeks", kPropertyTypeInteger, 0, 0, 1));
         pl.AddProperty(Property("frame_width", kPropertyTypeInteger, 6, 0, 16));
         pl.AddProperty(Property("line", kPropertyTypeInteger, 5, 2, 10));
+        pl.AddProperty(Property("teeth", kPropertyTypeInteger, 0, 0, 3));
+        pl.AddProperty(Property("nose", kPropertyTypeInteger, 0, 0, 4));
+        pl.AddProperty(Property("ears", kPropertyTypeInteger, 0, 0, 6));
+        pl.AddProperty(Property("whiskers", kPropertyTypeInteger, 0, 0, 1));
         pl.AddProperty(Property("ulozit", kPropertyTypeBoolean, false));
         return pl;
     }
@@ -851,6 +855,31 @@ public:
                 PreemptActions();
                 QueueAction(ACTION_TEST_MOTOR, 1, 0, motor, 0);
                 return "Moving motor " + std::to_string(motor + 1) + ".";
+            });
+    }
+
+    __attribute__((noinline)) void RegisterWakeTools(McpServer& mcp_server) {
+        mcp_server.AddUserOnlyTool("self.drzobot.get_wake_sensitivity",
+            "Returns wake word sensitivity 1-5 (3 = model default).",
+            PropertyList(),
+            [](const PropertyList&) -> ReturnValue {
+                Settings wake("drzobot_wake", false);
+                return "{\"citlivost\":" + std::to_string(wake.GetInt("citlivost", 3)) + "}";
+            });
+        PropertyList pl;
+        pl.AddProperty(Property("citlivost", kPropertyTypeInteger, 3, 1, 5));
+        mcp_server.AddUserOnlyTool("self.drzobot.set_wake_sensitivity",
+            "Sets wake word sensitivity 1 (fewer false wakes) - 5 (wakes easiest); "
+            "applied immediately and remembered.",
+            pl,
+            [](const PropertyList& properties) -> ReturnValue {
+                int level = properties["citlivost"].value<int>();
+                {
+                    Settings wake("drzobot_wake", true);
+                    wake.SetInt("citlivost", level);
+                }
+                bool hned = Application::GetInstance().GetAudioService().SetWakeWordSensitivity(level);
+                return hned ? "Wake word sensitivity set." : "Saved; applies after wake word starts.";
             });
     }
 
@@ -1013,6 +1042,10 @@ public:
                 st.cheeks = properties["cheeks"].value<int>();
                 st.frame_width = properties["frame_width"].value<int>();
                 st.line = properties["line"].value<int>();
+                st.teeth = properties["teeth"].value<int>();
+                st.nose = properties["nose"].value<int>();
+                st.ears = properties["ears"].value<int>();
+                st.whiskers = properties["whiskers"].value<int>();
                 bool ulozit = properties["ulozit"].value<bool>();
                 FaceDisplay()->SetFaceStyle(st, ulozit);
                 return ulozit ? "Face saved." : "Face set (not saved).";
@@ -1378,6 +1411,7 @@ public:
         RegisterFaceTools(mcp_server);
         RegisterWifiTools(mcp_server);
         RegisterColorTools(mcp_server);
+        RegisterWakeTools(mcp_server);
         RegisterMotorTools(mcp_server);
         RegisterLimitTools(mcp_server);
 

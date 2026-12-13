@@ -11,6 +11,7 @@
 #include <esp_vadn_models.h>
 
 #include "audio_service.h"
+#include "settings.h"
 #include "wake_words/custom_wake_word.h"
 
 #define TAG "AfeAudioEngine"
@@ -208,6 +209,13 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
         afe_iface_->disable_aec(afe_data_);
     }
     afe_iface_->print_pipeline(afe_data_);
+    {
+        Settings wake("drzobot_wake", false);
+        int level = wake.GetInt("citlivost", 3);
+        if (level != 3) {
+            SetWakeWordSensitivity(level);
+        }
+    }
 
     if (processing_task_stack_ == nullptr) {
         processing_task_stack_ = static_cast<StackType_t*>(
@@ -305,6 +313,27 @@ void AfeAudioEngine::EnableVoiceProcessing(bool enable) {
         is_speaking_ = false;
     }
     UpdateActiveState();
+}
+
+bool AfeAudioEngine::SetWakeWordSensitivity(int level) {
+    if (afe_iface_ == nullptr || afe_data_ == nullptr || wake_detector_ != WakeDetector::kWakeNet) {
+        return false;
+    }
+    // Práh detekce WakeNetu: nižší = citlivější (víc probuzení i planých poplachů).
+    // Model „Computer“ má výchozí práh ~0,65 (stupeň 3 = reset na hodnotu z modelu).
+    static const float kPrahy[] = {0.78f, 0.71f, 0.0f, 0.58f, 0.50f};
+    if (level < 1) level = 1;
+    if (level > 5) level = 5;
+    const float prah = kPrahy[level - 1];
+    int ok = 0;
+    for (int index = 1; index <= 2; ++index) {
+        int r = prah > 0.0f ? afe_iface_->set_wakenet_threshold(afe_data_, index, prah)
+                            : afe_iface_->reset_wakenet_threshold(afe_data_, index);
+        if (r > 0) ok++;
+    }
+    ESP_LOGI(TAG, "Wake word sensitivity %d (threshold %s%.2f), models %d", level,
+             prah > 0.0f ? "" : "model default ", prah > 0.0f ? prah : 0.65f, ok);
+    return true;
 }
 
 void AfeAudioEngine::EnableDeviceAec(bool enable) {

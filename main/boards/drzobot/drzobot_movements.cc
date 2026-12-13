@@ -132,17 +132,32 @@ void Drzobot::RelaxJoint(int joint) {
     }
 }
 
+// Pause between re-energizing two servos after they were turned off.
+static constexpr int SERVO_WAKE_STAGGER_MS = 100;
+
 void Drzobot::WakeServos() {
-    for (int i = 0; i < SERVO_COUNT; i++) {
-        if (servo_pins_[i] != -1 && !servo_[i].IsAttached()) {
-            servo_[i].Attach(servo_pins_[i]);
-            servo_[i].SetTrim(servo_trim_[i]);
+    // A relaxed servo has sagged; Attach() alone gives it no pulse, so the first move
+    // after waking made all of them snap back at full current at once. On a weak
+    // battery that dipped the supply into brownout, or just above it into a corrupted
+    // heap and a panic (serial log 2026-12-13). So each servo is caught at its last
+    // position on its own, a moment apart. Only runs after the idle power-off.
+    bool prvni = true;
+    auto probud = [&prvni](Oscillator& servo, int pin, int trim) {
+        if (pin == -1 || servo.IsAttached()) {
+            return;
         }
+        if (!prvni) {
+            vTaskDelay(pdMS_TO_TICKS(SERVO_WAKE_STAGGER_MS));
+        }
+        prvni = false;
+        servo.Attach(pin);
+        servo.SetTrim(trim);
+        servo.SetPosition(servo.GetPosition());
+    };
+    for (int i = 0; i < SERVO_COUNT; i++) {
+        probud(servo_[i], servo_pins_[i], servo_trim_[i]);
     }
-    if (neck_pin_ != -1 && !neck_.IsAttached()) {
-        neck_.Attach(neck_pin_);
-        neck_.SetTrim(neck_trim_);
-    }
+    probud(neck_, neck_pin_, neck_trim_);
 }
 
 void Drzobot::DetachServos() {
