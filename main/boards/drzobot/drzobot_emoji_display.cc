@@ -399,6 +399,14 @@ void DrzobotEmojiDisplay::Tick() {
         if (sig != last_frame_sig_) {
             last_frame_sig_ = sig;
             lv_obj_invalidate(face_obj_);
+        } else if (status_icon_ == StatusIcon::kIdle || status_icon_ == StatusIcon::kListening ||
+                   status_icon_ == StatusIcon::kSpeaking || status_icon_ == StatusIcon::kBusy) {
+            // Animated status icon (top left, see DrawIcons): redraw just its small area.
+            lv_area_t c;
+            lv_obj_get_coords(face_obj_, &c);
+            int32_t fw = style_.frame_width;
+            lv_area_t a = {c.x1 + fw, c.y1 + fw, c.x1 + fw + 56, c.y1 + fw + 56};
+            lv_obj_invalidate_area(face_obj_, &a);
         }
     }
 }
@@ -794,6 +802,10 @@ void DrzobotEmojiDisplay::ApplyPanelTuning() {
     if (panel_io_ == nullptr) return;
     uint8_t g = kGamset[tuning_.gamma];
     esp_lcd_panel_io_tx_param(panel_io_, 0x26, &g, 1);
+    // ST7789 FRCTRL2: refresh 111 Hz instead of the default 60 Hz – at 60 Hz the panel
+    // visibly shimmers (especially dark backgrounds) and beats with the backlight.
+    uint8_t fr = 0x01;
+    esp_lcd_panel_io_tx_param(panel_io_, 0xC6, &fr, 1);
     if (tuning_.tabulka > 0) {
         esp_lcd_panel_io_tx_param(panel_io_, 0xE0, kGamaPlus[tuning_.tabulka - 1], 14);
         esp_lcd_panel_io_tx_param(panel_io_, 0xE1, kGamaMinus[tuning_.tabulka - 1], 14);

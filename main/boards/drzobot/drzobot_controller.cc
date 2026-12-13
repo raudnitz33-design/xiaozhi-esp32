@@ -2,6 +2,7 @@
     Drzobot robot controller – version with MCP
 */
 
+#include <esp_timer.h>
 #include <cJSON.h>
 #include <esp_log.h>
 
@@ -81,6 +82,9 @@ private:
         ACTION_WHIRLWIND_LEG = 19    // Whirlwind leg
     };
 
+    static constexpr int64_t SERVO_VYPNOUT_PO_MS = 5000;
+    static constexpr int64_t SERVO_VYPNOUT_KALIBRACE_MS = 60000;
+
     static void ActionTask(void* arg) {
         DrzobotController* controller = static_cast<DrzobotController*>(arg);
         DrzobotActionParams params;
@@ -88,8 +92,25 @@ private:
         // same LEDC channels and reserves the same GPIOs a second time, which can
         // leave the servos without PWM.
 
+        // Servos are turned off after a while without any action: an idle servo still draws
+        // current holding its position, which on battery makes the display shimmer, wastes
+        // the battery and makes servos at an end stop buzz. The next action turns them on.
+        int64_t konec_akce_ms = esp_timer_get_time() / 1000;
+        int64_t vypnout_po_ms = SERVO_VYPNOUT_PO_MS;
+        bool serva_zapnuta = true;
+
         while (true) {
-            if (xQueueReceive(controller->action_queue_, &params, pdMS_TO_TICKS(1000)) == pdTRUE) {
+            if (xQueueReceive(controller->action_queue_, &params, pdMS_TO_TICKS(500)) != pdTRUE) {
+                int64_t ted = esp_timer_get_time() / 1000;
+                if (serva_zapnuta && ted - konec_akce_ms >= vypnout_po_ms) {
+                    controller->drzobot_.RelaxJoint(-1);
+                    serva_zapnuta = false;
+                    ESP_LOGI(TAG, "Servos off after %d s idle", (int)(vypnout_po_ms / 1000));
+                }
+                continue;
+            }
+            {
+                serva_zapnuta = true;
                 ESP_LOGI(TAG, "Executing action: %d", params.action_type);
                 controller->drzobot_.WakeServos();   // servos turned off from the web come back on
                 PowerManager::PauseBatteryUpdate();  // Pause battery updates when action starts
@@ -462,6 +483,12 @@ private:
                     }
                 }
                 controller->is_action_in_progress_ = false;
+                konec_akce_ms = esp_timer_get_time() / 1000;
+                // Calibration previews keep the joint held longer, so it can be looked at.
+                vypnout_po_ms = (params.action_type == ACTION_SHOW_TRIM ||
+                                 params.action_type == ACTION_TEST_MOTOR)
+                                    ? SERVO_VYPNOUT_KALIBRACE_MS
+                                    : SERVO_VYPNOUT_PO_MS;
                 PowerManager::ResumeBatteryUpdate();  // Resume battery updates when action ends
                 vTaskDelay(pdMS_TO_TICKS(20));
             }
