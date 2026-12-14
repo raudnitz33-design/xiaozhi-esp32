@@ -868,6 +868,16 @@ bool AudioService::SetWakeWordSensitivity(int level) {
     return audio_engine_initialized_ && audio_engine_->SetWakeWordSensitivity(level);
 }
 
+std::string AudioService::WakeWordStatus() {
+    char head[160];
+    snprintf(head, sizeof(head),
+             "{\"engine_initialized\":%s,\"models_list_set\":%s,\"wake_running\":%s,\"engine\":",
+             audio_engine_initialized_ ? "true" : "false", models_list_ ? "true" : "false",
+             (xEventGroupGetBits(event_group_) & AS_EVENT_WAKE_WORD_RUNNING) ? "true" : "false");
+    std::string engine = audio_engine_initialized_ ? audio_engine_->WakeWordStatus() : "null";
+    return std::string(head) + engine + "}";
+}
+
 bool AudioService::IsAfeWakeWord() {
     return audio_engine_initialized_ && audio_engine_->IsAfeWakeWord();
 }

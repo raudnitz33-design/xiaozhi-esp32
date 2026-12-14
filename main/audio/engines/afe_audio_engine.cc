@@ -324,6 +324,7 @@ bool AfeAudioEngine::SetWakeWordSensitivity(int level) {
     static const float kPrahy[] = {0.78f, 0.71f, 0.0f, 0.58f, 0.50f};
     if (level < 1) level = 1;
     if (level > 5) level = 5;
+    diag_level_ = level;
     const float prah = kPrahy[level - 1];
     int ok = 0;
     for (int index = 1; index <= 2; ++index) {
@@ -334,6 +335,32 @@ bool AfeAudioEngine::SetWakeWordSensitivity(int level) {
     ESP_LOGI(TAG, "Wake word sensitivity %d (threshold %s%.2f), models %d", level,
              prah > 0.0f ? "" : "model default ", prah > 0.0f ? prah : 0.65f, ok);
     return true;
+}
+
+std::string AfeAudioEngine::WakeWordStatus() {
+    const char* detector = wake_detector_ == WakeDetector::kWakeNet
+                               ? "wakenet"
+                               : (wake_detector_ == WakeDetector::kMultiNet ? "multinet" : "none");
+    std::string models = "[";
+    if (models_ != nullptr) {
+        for (int i = 0; i < models_->num; ++i) {
+            if (i) models += ",";
+            models += "\"" + std::string(models_->model_name[i]) + "\"";
+        }
+    }
+    models += "]";
+    EventBits_t bits = event_group_ ? xEventGroupGetBits(event_group_) : 0;
+    char buf[512];
+    snprintf(buf, sizeof(buf),
+             "{\"detector\":\"%s\",\"models\":%s,\"afe\":%s,\"afe_active\":%s,"
+             "\"wake_enabled\":%s,\"voice_processing\":%s,\"level\":%d,"
+             "\"fetches\":%lu,\"wake_frames\":%lu,\"detections\":%lu,\"peak_db\":%d}",
+             detector, models.c_str(), afe_data_ ? "true" : "false",
+             (bits & kAfeActive) ? "true" : "false", (bits & kWakeWordEnabled) ? "true" : "false",
+             (bits & kVoiceProcessingEnabled) ? "true" : "false", diag_level_,
+             (unsigned long)diag_fetches_.exchange(0), (unsigned long)diag_wake_frames_.exchange(0),
+             (unsigned long)diag_detections_.load(), diag_peak_db_.exchange(-1000));
+    return buf;
 }
 
 void AfeAudioEngine::EnableDeviceAec(bool enable) {
@@ -471,7 +498,18 @@ void AfeAudioEngine::ProcessingTask() {
         }
 
         EventBits_t bits = xEventGroupGetBits(event_group_);
+        diag_fetches_++;
+        {
+            int db = static_cast<int>(result->data_volume);
+            int peak = diag_peak_db_.load();
+            while (db > peak && !diag_peak_db_.compare_exchange_weak(peak, db)) {
+            }
+        }
         if (bits & kWakeWordEnabled) {
+            diag_wake_frames_++;
+            if (result->wakeup_state == WAKENET_DETECTED) {
+                diag_detections_++;
+            }
             HandleWakeWordResult(result);
         }
         if (kUseAfeForVoiceProcessing && (bits & kVoiceProcessingEnabled)) {

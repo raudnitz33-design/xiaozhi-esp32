@@ -24,6 +24,9 @@ public:
     // Citlivost probouzecího slova 1 (nejméně) – 5 (nejvíc), 3 = výchozí práh modelu.
     virtual bool SetWakeWordSensitivity(int level) { (void)level; return false; }
 
+    // Diagnostic JSON object (detector, models, counters); "{}" when the engine has none.
+    virtual std::string WakeWordStatus() { return "{}"; }
+
     virtual bool HasWakeWord() const = 0;
     virtual bool IsWakeWordDetectionEnabled() const = 0;
     virtual bool IsVoiceProcessingEnabled() const = 0;

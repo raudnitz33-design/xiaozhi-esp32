@@ -347,6 +347,17 @@ void McpServer::AddUserOnlyTools() {
                         return board.GetSystemInfoJson();
                     });
 
+    AddUserOnlyTool("self.audio.wake_status",
+                    "Wake word diagnostics: detector, models, whether detection runs, frames "
+                    "and peak input level since the previous call, detections since boot.",
+                    PropertyList(), [](const PropertyList& properties) -> ReturnValue {
+                        auto& app = Application::GetInstance();
+                        std::string s = app.GetAudioService().WakeWordStatus();
+                        s.pop_back();
+                        return s + ",\"state\":" +
+                               std::to_string(static_cast<int>(app.GetDeviceState())) + "}";
+                    });
+
     AddUserOnlyTool("self.reboot", "Reboot the system", PropertyList(),
                     [this](const PropertyList& properties) -> ReturnValue {
                         auto& app = Application::GetInstance();

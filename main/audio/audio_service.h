@@ -136,6 +136,7 @@ public:
 
     void EnableWakeWordDetection(bool enable);
     bool SetWakeWordSensitivity(int level);
+    std::string WakeWordStatus();
     void ReleaseWakeWordResources();
     void EnableVoiceProcessing(bool enable);
     void EnableAudioTesting(bool enable);

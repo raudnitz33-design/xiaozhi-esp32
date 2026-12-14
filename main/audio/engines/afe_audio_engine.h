@@ -32,6 +32,7 @@ public:
     void EnableVoiceProcessing(bool enable) override;
     void EnableDeviceAec(bool enable) override;
     bool SetWakeWordSensitivity(int level) override;
+    std::string WakeWordStatus() override;
 
     bool HasWakeWord() const override;
     bool IsWakeWordDetectionEnabled() const override;
@@ -58,6 +59,12 @@ private:
     static constexpr EventBits_t kWakeWordEnabled = 1 << 0;
     static constexpr EventBits_t kVoiceProcessingEnabled = 1 << 1;
     static constexpr EventBits_t kAfeActive = 1 << 2;
+    // Diagnostics for self.audio.wake_status (read and reset from the MCP task).
+    std::atomic<uint32_t> diag_fetches_{0};
+    std::atomic<uint32_t> diag_wake_frames_{0};
+    std::atomic<uint32_t> diag_detections_{0};
+    std::atomic<int> diag_peak_db_{-1000};
+    int diag_level_ = 3;
     static constexpr size_t kProcessingTaskStackSize = 4096;
 
     AudioCodec* codec_ = nullptr;
