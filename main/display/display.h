@@ -81,6 +81,9 @@ public:
     }
     virtual void LoadAssets() {}
     virtual void SetPreviewImage(std::unique_ptr<LvglImage> image);
+    // QR code over the whole screen (Drzobot: WiFi setup, web address). duration_ms 0 = until hidden.
+    virtual bool ShowQrCode(const std::string& text, const std::string& caption, int duration_ms) { return false; }
+    virtual void HideQrCode() {}
     virtual bool SetTextFont(std::shared_ptr<LvglFont> text_font) {
         (void)text_font;
         return false;

@@ -1,5 +1,7 @@
 #include "drzobot_emoji_display.h"
 
+#include <vector>
+
 #include <esp_lcd_panel_io.h>
 #include <esp_log.h>
 #include <esp_random.h>
@@ -213,6 +215,118 @@ void DrzobotEmojiDisplay::ApplyFaceColors() {
     }
 }
 
+// ---------- QR code ----------
+// White panel with a black QR in the middle and the network name below. Black on white
+// with a quiet zone is what phone cameras read best; the panel keeps 22 px from the edge,
+// because the display may be partly covered by the plastic case.
+//
+// The encoder is qrcodegen (Nayuki), already linked through esp_emote_gfx; LVGL's own copy
+// (CONFIG_LV_USE_QRCODE) cannot be enabled, it would define the same symbols twice. The
+// header is private to that component, so the three functions used are declared here.
+extern "C" {
+bool qrcodegen_encodeText(const char* text, uint8_t tempBuffer[], uint8_t qrcode[], int ecl,
+                          int minVersion, int maxVersion, int mask, bool boostEcl);
+int qrcodegen_getSize(const uint8_t qrcode[]);
+bool qrcodegen_getModule(const uint8_t qrcode[], int x, int y);
+}
+static constexpr int QR_MAX_VERSION = 10;   // 57×57 modules, ~170 bytes – enough for an address
+static constexpr size_t QR_BUFFER_LEN = ((QR_MAX_VERSION * 4 + 17) * (QR_MAX_VERSION * 4 + 17) + 7) / 8 + 1;
+bool DrzobotEmojiDisplay::ShowQrCode(const std::string& text, const std::string& caption,
+                                     int duration_ms) {
+    if (text.empty()) {
+        HideQrCode();
+        return true;
+    }
+    // Encode outside the display lock (a few ms of CPU)
+    std::vector<uint8_t> temp(QR_BUFFER_LEN), qr(QR_BUFFER_LEN);
+    if (!qrcodegen_encodeText(text.c_str(), temp.data(), qr.data(), 1 /* MEDIUM */, 1, QR_MAX_VERSION,
+                              -1 /* AUTO mask */, true)) {
+        ESP_LOGW(TAG, "QR code too long (%u bytes)", (unsigned)text.size());
+        return false;
+    }
+
+    DisplayLockGuard lock(this);
+    const int32_t panel = LV_MIN(width_, height_) - 44;
+    if (qr_panel_ == nullptr) {
+        qr_panel_ = lv_obj_create(lv_screen_active());
+        lv_obj_remove_style_all(qr_panel_);
+        lv_obj_set_size(qr_panel_, panel, panel);
+        lv_obj_center(qr_panel_);
+        lv_obj_set_style_bg_color(qr_panel_, lv_color_white(), 0);
+        lv_obj_set_style_bg_opa(qr_panel_, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(qr_panel_, 14, 0);
+        lv_obj_remove_flag(qr_panel_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_remove_flag(qr_panel_, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(qr_panel_, OnDrawQr, LV_EVENT_DRAW_MAIN_END, this);
+
+        qr_caption_ = lv_label_create(qr_panel_);
+        lv_obj_set_width(qr_caption_, panel - 16);
+        lv_label_set_long_mode(qr_caption_, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_align(qr_caption_, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_color(qr_caption_, lv_color_black(), 0);
+        lv_obj_align(qr_caption_, LV_ALIGN_BOTTOM_MID, 0, -6);
+    }
+    qr_data_ = std::move(qr);
+    qr_has_caption_ = !caption.empty();
+    lv_label_set_text(qr_caption_, caption.c_str());
+    if (qr_has_caption_) {
+        lv_obj_remove_flag(qr_caption_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(qr_caption_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (caption_ != nullptr) {
+        lv_obj_add_flag(caption_, LV_OBJ_FLAG_HIDDEN);   // the long text would sit under the QR
+    }
+    lv_obj_remove_flag(qr_panel_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(qr_panel_);
+    lv_obj_invalidate(qr_panel_);
+    qr_end_ms_ = duration_ms > 0 ? NowMs() + duration_ms : 0;
+    return true;
+}
+
+void DrzobotEmojiDisplay::OnDrawQr(lv_event_t* e) {
+    auto* self = static_cast<DrzobotEmojiDisplay*>(lv_event_get_user_data(e));
+    self->DrawQr(lv_event_get_layer(e));
+}
+
+// Black modules on the white panel, whole pixels per module (sharp for the camera),
+// one rectangle per horizontal run of black modules.
+void DrzobotEmojiDisplay::DrawQr(lv_layer_t* layer) {
+    if (qr_data_.empty()) return;
+    int n = qrcodegen_getSize(qr_data_.data());
+    if (n <= 0) return;
+    lv_area_t c;
+    lv_obj_get_coords(qr_panel_, &c);
+    int32_t w = c.x2 - c.x1 + 1;
+    int32_t area = w - 16 - (qr_has_caption_ ? 26 : 0);   // room for the QR inside the panel
+    int32_t m = LV_MAX(1, area / n);                       // pixels per module
+    int32_t size = m * n;
+    int32_t x0 = c.x1 + (w - size) / 2;
+    int32_t y0 = c.y1 + (qr_has_caption_ ? 8 : (w - size) / 2);
+    for (int y = 0; y < n; y++) {
+        int x = 0;
+        while (x < n) {
+            if (!qrcodegen_getModule(qr_data_.data(), x, y)) { x++; continue; }
+            int start = x;
+            while (x < n && qrcodegen_getModule(qr_data_.data(), x, y)) x++;
+            Rect(layer, x0 + start * m, y0 + y * m, x0 + x * m - 1, y0 + (y + 1) * m - 1, 0, 0x000000);
+        }
+    }
+}
+
+void DrzobotEmojiDisplay::HideQrCode() {
+    DisplayLockGuard lock(this);
+    HideQrLocked();
+}
+
+void DrzobotEmojiDisplay::HideQrLocked() {
+    qr_end_ms_ = 0;
+    qr_data_.clear();
+    if (qr_panel_ != nullptr) {
+        lv_obj_add_flag(qr_panel_, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 void DrzobotEmojiDisplay::SetTheme(Theme* theme) {
     SpiLcdDisplay::SetTheme(theme);
     DisplayLockGuard lock(this);
@@ -389,6 +503,10 @@ void DrzobotEmojiDisplay::Tick() {
     lid_sad_.Step(0.3f);
     brow_raise_.Step(0.3f);
     mouth_open_.Step(0.5f);
+
+    if (qr_end_ms_ != 0 && now >= qr_end_ms_) {
+        HideQrLocked();
+    }
 
     if (hint_end_ms_ != 0 && now >= hint_end_ms_ && caption_ != nullptr) {
         lv_obj_add_flag(caption_, LV_OBJ_FLAG_HIDDEN);

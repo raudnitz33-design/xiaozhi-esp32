@@ -191,6 +191,7 @@ void WifiBoard::OnNetworkEvent(NetworkEvent event, const std::string& data) {
             Blufi::GetInstance().deinit();
 #endif
             in_config_mode_ = false;
+            if (auto* display = GetDisplay(); display != nullptr) display->HideQrCode();
             ESP_LOGI(TAG, "Connected to WiFi: %s", data.c_str());
             break;
         case NetworkEvent::Scanning:
@@ -209,6 +210,7 @@ void WifiBoard::OnNetworkEvent(NetworkEvent event, const std::string& data) {
         case NetworkEvent::WifiConfigModeExit:
             ESP_LOGI(TAG, "WiFi config mode exited");
             in_config_mode_ = false;
+            if (auto* display = GetDisplay(); display != nullptr) display->HideQrCode();
             // Try to connect with the new credentials
             TryWifiConnect();
             break;
@@ -234,6 +236,17 @@ void WifiBoard::OnWifiConnectTimeout(void* arg) {
     board->StartWifiConfigMode();
 }
 
+// Standard WiFi QR (phone camera offers "Join network"): WIFI:T:nopass;S:<ssid>;;
+// Characters \ ; , : " in the name are escaped with a backslash.
+static std::string WifiQrText(const std::string& ssid) {
+    std::string escaped;
+    for (char c : ssid) {
+        if (c == '\\' || c == ';' || c == ',' || c == ':' || c == '"') escaped += '\\';
+        escaped += c;
+    }
+    return "WIFI:T:nopass;S:" + escaped + ";;";
+}
+
 void WifiBoard::StartWifiConfigMode() {
     in_config_mode_ = true;
     // Transition to wifi configuring state
@@ -251,6 +264,12 @@ void WifiBoard::StartWifiConfigMode() {
         hint += wifi_manager.GetApWebUrl();
 
         Application::GetInstance().Alert(Lang::Strings::WIFI_CONFIG_MODE, hint.c_str(), "gear", Lang::Sounds::OGG_WIFICONFIG);
+        // Drzobot: the phone camera reads the QR and joins the hotspot; the setup page opens by itself
+        auto* display = Board::GetInstance().GetDisplay();
+        if (display != nullptr) {
+            std::string ssid = wifi_manager.GetApSsid();
+            display->ShowQrCode(WifiQrText(ssid), ssid, 0);
+        }
     });
 #elif CONFIG_USE_ESP_BLUFI_WIFI_PROVISIONING
     auto &blufi = Blufi::GetInstance();

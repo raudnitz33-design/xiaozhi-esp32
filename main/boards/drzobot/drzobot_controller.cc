@@ -1051,6 +1051,28 @@ public:
                 return ulozit ? "Face saved." : "Face set (not saved).";
             });
 
+        // QR on the display – only for web (e.g. the address of the settings page for a phone)
+        mcp_server.AddTool("self.drzobot.show_qr",
+            "Shows a QR code over the face. text = what the QR contains (empty hides it), caption = "
+            "short line below it, seconds = how long (0 = until hidden).",
+            PropertyList({Property("text", kPropertyTypeString, std::string("")),
+                          Property("caption", kPropertyTypeString, std::string("")),
+                          Property("seconds", kPropertyTypeInteger, 60, 0, 600)}),
+            [](const PropertyList& properties) -> ReturnValue {
+                auto text = properties["text"].value<std::string>();
+                auto caption = properties["caption"].value<std::string>();
+                int seconds = properties["seconds"].value<int>();
+                if (text.size() > 200) return "Error: text is too long for a QR code (max 200).";
+                if (text.empty()) {
+                    FaceDisplay()->HideQrCode();
+                    return "QR hidden.";
+                }
+                if (!FaceDisplay()->ShowQrCode(text, caption, seconds * 1000)) {
+                    return "Error: this firmware cannot draw QR codes.";
+                }
+                return "QR shown.";
+            });
+
         mcp_server.AddTool("self.drzobot.face_emotion",
             "Shows an expression on the face: neutral, happy, laughing, sad, angry, sleepy, surprised, "
             "thinking, winking.",

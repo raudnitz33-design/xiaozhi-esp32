@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "display/lcd_display.h"
 
@@ -48,6 +49,8 @@ class DrzobotEmojiDisplay : public SpiLcdDisplay {
     virtual bool SetEmotion(const char* emotion) override;
     virtual void SetChatMessage(const char* role, const char* content) override;
     virtual void SetTheme(Theme* theme) override;
+    virtual bool ShowQrCode(const std::string& text, const std::string& caption, int duration_ms) override;
+    virtual void HideQrCode() override;
     void SetPreviewRotation(int rotation) { preview_rotation_ = rotation; }
 
     FaceStyle GetFaceStyle();
@@ -105,6 +108,14 @@ class DrzobotEmojiDisplay : public SpiLcdDisplay {
     FaceStyle style_;
     lv_obj_t* face_obj_ = nullptr;
     lv_obj_t* caption_ = nullptr;
+    lv_obj_t* qr_panel_ = nullptr;   // white square with the QR code and a short caption
+    lv_obj_t* qr_caption_ = nullptr;
+    std::vector<uint8_t> qr_data_;   // encoded QR (qrcodegen), empty = nothing to draw
+    bool qr_has_caption_ = false;
+    static void OnDrawQr(lv_event_t* e);
+    void DrawQr(lv_layer_t* layer);
+    int64_t qr_end_ms_ = 0;          // 0 = shown until HideQrCode()
+    void HideQrLocked();
     lv_timer_t* face_timer_ = nullptr;
 
     Smooth eye_h_left_, eye_h_right_, look_x_, look_y_;
