@@ -134,14 +134,10 @@ private:
                                 if (sequence_delay < 0) sequence_delay = 0;
                             }
                             
-                            // Initialize current servo positions (to maintain unspecified servo positions)
+                            // Unspecified servos stay where they really are (they used to
+                            // snap to home at the start of every sequence).
                             int current_positions[SERVO_COUNT];
-                            for (int j = 0; j < SERVO_COUNT; j++) {
-                                current_positions[j] = 90;  // Default center position
-                            }
-                            // Default hand servo positions
-                            current_positions[LEFT_HAND] = 45;
-                            current_positions[RIGHT_HAND] = 180 - 45;
+                            controller->drzobot_.GetPositions(current_positions);
                             
                             for (int i = 0; i < array_size; i++) {
                                 cJSON* action_item = cJSON_GetArrayItem(actions, i);
@@ -254,7 +250,13 @@ private:
                                         
                                         // Read servo positions from JSON (short key "s")
                                         cJSON* servos_item = cJSON_GetObjectItem(action_item, "s");
+                                        int neck_target = -1;   // -1 = neck stays
                                         if (cJSON_IsObject(servos_item)) {
+                                            cJSON* nk = cJSON_GetObjectItem(servos_item, "nk");
+                                            if (cJSON_IsNumber(nk) && nk->valueint >= 0 &&
+                                                nk->valueint <= 180) {
+                                                neck_target = nk->valueint;
+                                            }
                                             // Short keys: ll/rl/lf/rf/lh/rh
                                             const char* servo_names[] = {"ll", "rl", "lf", "rf", "lh", "rh"};
                                             
@@ -283,7 +285,7 @@ private:
                                         ESP_LOGI(TAG, "Executing action %d: ll=%d, rl=%d, lf=%d, rf=%d, v=%d",
                                                  i, servo_target[LEFT_LEG], servo_target[RIGHT_LEG],
                                                  servo_target[LEFT_FOOT], servo_target[RIGHT_FOOT], speed);
-                                        controller->drzobot_.MoveServos(speed, servo_target);
+                                        controller->drzobot_.MoveServos(speed, servo_target, neck_target);
                                         
                                         // Update current position array for the next action
                                         for (int j = 0; j < SERVO_COUNT; j++) {
@@ -550,37 +552,38 @@ private:
         xQueueReset(action_queue_);
     }
 
-    void QueueServoSequence(const char* servo_sequence_json) {
-        if (servo_sequence_json == nullptr) {
-            ESP_LOGE(TAG, "Sequence JSON is null");
-            return;
+    // Returns "" when queued, otherwise an error for the caller (the model or the server
+    // must know the movement will not happen – it used to answer true even when dropped).
+    std::string QueueServoSequence(const char* servo_sequence_json) {
+        if (servo_sequence_json == nullptr || servo_sequence_json[0] == '\0') {
+            return "Error: empty sequence.";
         }
-        
         int input_len = strlen(servo_sequence_json);
-        const int buffer_size = 512;  // servo_sequence_json array size
-        ESP_LOGI(TAG, "Queueing servo sequence, input length=%d, buffer size=%d", input_len, buffer_size);
-        
+        constexpr int buffer_size = sizeof(DrzobotActionParams::servo_sequence_json);
         if (input_len >= buffer_size) {
-            ESP_LOGE(TAG, "JSON string too long! Input length=%d, max allowed=%d", input_len, buffer_size - 1);
-            return;
+            ESP_LOGE(TAG, "Sequence too long: %d, max %d", input_len, buffer_size - 1);
+            return "Error: sequence is too long (max " + std::to_string(buffer_size - 1) +
+                   " characters); split it into more calls.";
         }
-        
-        if (input_len == 0) {
-            ESP_LOGW(TAG, "Sequence JSON is an empty string");
-            return;
+        cJSON* json = cJSON_Parse(servo_sequence_json);
+        bool ok = json != nullptr && cJSON_IsArray(cJSON_GetObjectItem(json, "a"));
+        cJSON_Delete(json);
+        if (!ok) {
+            return "Error: sequence must be a JSON object with an 'a' array.";
         }
-        
+
         DrzobotActionParams params = {ACTION_SERVO_SEQUENCE, 0, 0, 0, 0, ""};
-        // Copy JSON string into the struct (limit length)
         strncpy(params.servo_sequence_json, servo_sequence_json, sizeof(params.servo_sequence_json) - 1);
         params.servo_sequence_json[sizeof(params.servo_sequence_json) - 1] = '\0';
-        
         ESP_LOGD(TAG, "Sequence queued: %s", params.servo_sequence_json);
-        
+
         if (xQueueSend(action_queue_, &params, pdMS_TO_TICKS(200)) != pdTRUE) {
             ESP_LOGW(TAG, "Action queue full, dropping servo sequence");
+            StartActionTaskIfNeeded();
+            return "Error: movement queue is full, try again after the current movement.";
         }
         StartActionTaskIfNeeded();
+        return "";
     }
 
     // ---- Servo-to-joint assignment (configured from the web UI, not by swapping wires) ----
@@ -1272,6 +1275,8 @@ public:
             "rf(right foot): up/down flip, 0°=fully down, 90°=horizontal, 180°=fully up;"
             "lh(left hand): up/down swing, 0°=fully down, 90°=horizontal, 180°=fully up;"
             "rh(right hand): up/down swing, 0°=fully up, 90°=horizontal, 180°=fully down;"
+            "nk(neck, normal mode only, ignored without a neck servo): head turn, 30°=right, 90°=straight ahead, 150°=left;"
+            "Servos not listed in a sequence stay where they are."
             "sequence: a single sequence object, containing an 'a' action array, top-level optional parameter: "
             "'d'(delay in milliseconds after the sequence completes, used for pauses between sequences)."
             "Each action object contains:"
@@ -1296,7 +1301,8 @@ public:
                 std::string sequence = properties["sequence"].value<std::string>();
                 // Check if it is a JSON object (could be string format or already parsed object)
                 // If sequence is a JSON string, use it directly; if it's an object string, also use it
-                QueueServoSequence(sequence.c_str());
+                std::string chyba = QueueServoSequence(sequence.c_str());
+                if (!chyba.empty()) return chyba;
                 return true;
             });
 

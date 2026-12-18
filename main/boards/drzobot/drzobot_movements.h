@@ -60,7 +60,12 @@ public:
                   int right_hand = 0);
 
     //-- Predetermined Motion Functions
-    void MoveServos(int time, int servo_target[]);
+    // neck_target -1 = neck stays where it is; otherwise it moves together with the other servos
+    void MoveServos(int time, int servo_target[], int neck_target = -1);
+    // Where the servos are now (same angles MoveServos takes); for sequences that keep
+    // unspecified joints in place instead of snapping them home.
+    void GetPositions(int positions[SERVO_COUNT]);
+    int GetNeckPosition() { return neck_.GetPosition(); }
     void MoveSingle(int position, int servo_number);
     void OscillateServos(int amplitude[SERVO_COUNT], int offset[SERVO_COUNT], int period,
                          double phase_diff[SERVO_COUNT], float cycle);

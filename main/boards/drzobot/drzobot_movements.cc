@@ -196,10 +196,18 @@ void Drzobot::SetTrims(int left_leg, int right_leg, int left_foot, int right_foo
 ///////////////////////////////////////////////////////////////////
 //-- BASIC MOTION FUNCTIONS -------------------------------------//
 ///////////////////////////////////////////////////////////////////
-void Drzobot::MoveServos(int time, int servo_target[]) {
+void Drzobot::GetPositions(int positions[SERVO_COUNT]) {
+    for (int i = 0; i < SERVO_COUNT; i++) {
+        positions[i] = servo_[i].GetPosition();
+    }
+}
+
+void Drzobot::MoveServos(int time, int servo_target[], int neck_target) {
     if (GetRestState() == true) {
         SetRestState(false);
     }
+    const bool neck = neck_pin_ != -1 && neck_target >= 0;
+    if (neck) neck_target = std::min(neck_target, 180);
 
     if (time <= 10) {
         for (int i = 0; i < SERVO_COUNT; i++) {
@@ -207,6 +215,7 @@ void Drzobot::MoveServos(int time, int servo_target[]) {
                 servo_[i].SetPosition(servo_target[i]);
             }
         }
+        if (neck) neck_.SetPosition(neck_target);
         vTaskDelay(pdMS_TO_TICKS(time));
         return;
     }
@@ -215,6 +224,7 @@ void Drzobot::MoveServos(int time, int servo_target[]) {
     for (int i = 0; i < SERVO_COUNT; i++) {
         start[i] = servo_[i].GetPosition();
     }
+    const int neck_start = neck_.GetPosition();
 
     int steps = std::max(1, time / 10);
     for (int step = 1; step <= steps; step++) {
@@ -227,6 +237,10 @@ void Drzobot::MoveServos(int time, int servo_target[]) {
                 servo_[i].SetPosition(static_cast<int>(std::round(interpolated)));
             }
         }
+        if (neck) {
+            neck_.SetPosition(static_cast<int>(
+                std::round(neck_start + (neck_target - neck_start) * eased_t)));
+        }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 
@@ -235,6 +249,7 @@ void Drzobot::MoveServos(int time, int servo_target[]) {
             servo_[i].SetPosition(servo_target[i]);
         }
     }
+    if (neck) neck_.SetPosition(neck_target);
 }
 
 void Drzobot::MoveSingle(int position, int servo_number) {
