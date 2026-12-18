@@ -15,7 +15,9 @@
 #include "mcp_server.h"
 #include "drzobot_movements.h"
 #include "drzobot_emoji_display.h"
+#include "motor_config.h"
 #include "power_manager.h"
+#include "robot_language.h"
 #include "sdkconfig.h"
 #include "settings.h"
 #include <wifi_manager.h>
@@ -35,6 +37,8 @@ private:
     QueueHandle_t action_queue_;
     bool has_hands_ = false;
     bool is_action_in_progress_ = false;
+    MotorDetection motor_detect_;  // wiring detection wizard state
+    Oscillator probe_;             // temporary servo for wiggling unassigned connectors
 
     struct DrzobotActionParams {
         int action_type;
@@ -72,6 +76,7 @@ private:
         ACTION_SHY = 24,        // Shy
         ACTION_SHOWCASE = 28,   // Showcase action
         ACTION_TEST_MOTOR = 29, // Test single motor
+        ACTION_TEST_CONNECTOR = 35,  // Detection: wiggle one board connector (regardless of mapping)
         ACTION_HEAD_LOOK = 30,  // Head turn
         ACTION_HEAD_SHAKE = 31, // Shake head
         ACTION_LOOK_AROUND = 32,// Look around
@@ -449,6 +454,14 @@ private:
                             }
                             break;
                         }
+                        case ACTION_TEST_CONNECTOR: {
+                            // Motor detection: wiggle one connector even when it is
+                            // not currently mapped to any joint.
+                            if (params.direction >= 0 && params.direction < POCET_KONEKTORU) {
+                                controller->WiggleConnector(params.direction);
+                            }
+                            break;
+                        }
                         case ACTION_HEAD_LOOK:
                             controller->drzobot_.HeadLook(params.direction, params.speed);
                             break;
@@ -471,6 +484,7 @@ private:
                     }
                     if(params.action_type != ACTION_SIT &&
                        params.action_type != ACTION_TEST_MOTOR &&
+                        params.action_type != ACTION_TEST_CONNECTOR &&
                        params.action_type != ACTION_HEAD_LOOK &&
                        params.action_type != ACTION_SHOW_TRIM &&
                        params.action_type != ACTION_TEST_RANGE){
@@ -488,7 +502,8 @@ private:
                 konec_akce_ms = esp_timer_get_time() / 1000;
                 // Calibration previews keep the joint held longer, so it can be looked at.
                 vypnout_po_ms = (params.action_type == ACTION_SHOW_TRIM ||
-                                 params.action_type == ACTION_TEST_MOTOR)
+                                 params.action_type == ACTION_TEST_MOTOR ||
+                                 params.action_type == ACTION_TEST_CONNECTOR)
                                     ? SERVO_VYPNOUT_KALIBRACE_MS
                                     : SERVO_VYPNOUT_PO_MS;
                 PowerManager::ResumeBatteryUpdate();  // Resume battery updates when action ends
@@ -550,6 +565,33 @@ private:
         is_action_in_progress_ = false;
         PowerManager::ResumeBatteryUpdate();
         xQueueReset(action_queue_);
+    }
+
+    // Motor detection helper: wiggles one board connector. If the connector is
+    // currently assigned to a joint, use its servo (keeps trim and limits);
+    // otherwise attach a short-lived probe servo so a motor on an unmapped
+    // connector still moves during detection.
+    void WiggleConnector(int connector) {
+        int pin = static_cast<int>(konektory_[connector]);
+        if (pin < 0)
+            return;
+        if (drzobot_.HasPin(pin)) {
+            drzobot_.WiggleServoPin(pin);
+            return;
+        }
+        probe_.Detach();
+        probe_.Attach(pin);
+        probe_.SetTrim(0);
+        probe_.SetLimits(60, 120);
+        probe_.SetPosition(90);
+        vTaskDelay(pdMS_TO_TICKS(500));
+        probe_.SetPosition(115);
+        vTaskDelay(pdMS_TO_TICKS(300));
+        probe_.SetPosition(65);
+        vTaskDelay(pdMS_TO_TICKS(300));
+        probe_.SetPosition(90);
+        vTaskDelay(pdMS_TO_TICKS(300));
+        probe_.Detach();
     }
 
     // Returns "" when queued, otherwise an error for the caller (the model or the server
@@ -633,7 +675,7 @@ private:
         int verze = settings.GetInt("verze", 0);
         if (verze == 2) {
             int pocet = settings.GetInt("pocet", 6);
-            if (pocet < 1 || pocet > max_serv_) pocet = max_serv_;
+            if (pocet < 0 || pocet > max_serv_) pocet = max_serv_;
             int ulozene[POCET_KLOUBU];
             for (int i = 0; i < POCET_KLOUBU; i++) {
                 ulozene[i] = settings.GetInt(KLOUBY[i], i < POCET_KONEKTORU ? i : -1);
@@ -861,6 +903,71 @@ public:
             });
     }
 
+    __attribute__((noinline)) void RegisterMotorDetectTools(McpServer& mcp_server) {
+        // Motor wiring detection wizard (web UI only, not for the model):
+        // start -> wiggle connector 0; next -> save the answer for the previous
+        // connector and wiggle the next one; save -> validate, write NVS mapping,
+        // restart. Three arg-name spellings are accepted where relevant because
+        // callers differ (web sends "answer"/"assignments", the docs use "zapojeni").
+        mcp_server.AddUserOnlyTool(
+            "self.drzobot.motor_detect_start",
+            "Starts motor wiring detection: wiggles connector 0 and asks what part moved. " +
+                std::string("Answer each prompt with motor_detect_next."),
+            PropertyList(), [this](const PropertyList&) -> ReturnValue {
+                PreemptActions();
+                std::string result = motor_detect_.Start(max_serv_);
+                if (motor_detect_.Hybat() >= 0) {
+                    QueueAction(ACTION_TEST_CONNECTOR, 1, 0, motor_detect_.Hybat(), 0);
+                }
+                return result;
+            });
+
+        PropertyList next_props;
+        next_props.AddProperty(Property("connector", kPropertyTypeInteger, 0, 6));
+        next_props.AddProperty(Property("answer", kPropertyTypeString, std::string("")));
+        next_props.AddProperty(Property("zapojeni", kPropertyTypeString, std::string("")));
+        mcp_server.AddUserOnlyTool(
+            "self.drzobot.motor_detect_next",
+            "Saves the answer for the previous prompt and moves the connector whose index is "
+            "given. " +
+                std::string(
+                    "Answer options: leva_noha, prava_noha, leve_chodidlo, prave_chodidlo, "
+                    "leva_ruka, prava_ruka, hlava, nic. Re-sending the same connector re-runs "
+                    "that wiggle."),
+            next_props, [this](const PropertyList& properties) -> ReturnValue {
+                int connector = properties["connector"].value<int>();
+                std::string answer = properties["answer"].value<std::string>();
+                if (answer.empty())
+                    answer = properties["zapojeni"].value<std::string>();
+                std::string result = motor_detect_.Dalsi(connector, answer);
+                // Wiggle whichever connector the state machine selected: the next
+                // one after an accepted answer, or the re-asked one on a retry.
+                if (result.rfind("Error", 0) != 0 && motor_detect_.Hybat() >= 0) {
+                    PreemptActions();
+                    QueueAction(ACTION_TEST_CONNECTOR, 1, 0, motor_detect_.Hybat(), 0);
+                }
+                return result;
+            });
+
+        PropertyList save_props;
+        save_props.AddProperty(Property("pocet", kPropertyTypeInteger, -1, -1, 6));
+        save_props.AddProperty(
+            Property("assignments", kPropertyTypeString, std::string("")).SetMaxLength(2048));
+        save_props.AddProperty(
+            Property("zapojeni", kPropertyTypeString, std::string("")).SetMaxLength(2048));
+        mcp_server.AddUserOnlyTool(
+            "self.drzobot.motor_detect_save",
+            "Validates the detected wiring and saves the motor mapping permanently, " +
+                std::string("then restarts the robot. Pass either the assignments object ") +
+                "{\"left_leg\":0,...} or the zapojeni object from the final answer.",
+            save_props, [this](const PropertyList& properties) -> ReturnValue {
+                return motor_detect_.Ulozit(
+                    properties["zapojeni"].value<std::string>(),
+                    properties["assignments"].value<std::string>(), properties["pocet"].value<int>(),
+                    max_serv_);
+            });
+    }
+
     __attribute__((noinline)) void RegisterWakeTools(McpServer& mcp_server) {
         mcp_server.AddUserOnlyTool("self.drzobot.get_wake_sensitivity",
             "Returns wake word sensitivity 1-5 (3 = model default).",
@@ -918,6 +1025,47 @@ public:
                 bool restart = FaceDisplay()->SetColorTuning(t, save);
                 if (restart) return "Default display table will return after robot restart.";
                 return save ? "Colors saved." : "Colors set (not saved yet).";
+            });
+    }
+
+    __attribute__((noinline)) void RegisterLanguageTools(McpServer& mcp_server) {
+        // Robot conversation language (which language the robot talks in, set on
+        // the server web UI). The idle wake-hint label follows this language.
+        mcp_server.AddUserOnlyTool(
+            "self.drzobot.get_language",
+            "Returns the robot conversation language as {\"jazyk\":\"cs-CZ\"}; "
+            "an empty jazyk means the firmware build locale is used.",
+            PropertyList(), [](const PropertyList&) -> ReturnValue {
+                return "{\"jazyk\":\"" + RobotLanguage::Instance().Get() + "\"}";
+            });
+
+        PropertyList pl;
+        pl.AddProperty(Property("jazyk", kPropertyTypeString, std::string("")));
+        pl.AddProperty(Property("save", kPropertyTypeBoolean, true));
+        mcp_server.AddUserOnlyTool(
+            "self.drzobot.set_language",
+            "Sets the robot conversation language: 'cs-CZ' or 'en-US' (a language "
+            "name like 'czech' or 'english' also works); empty = follow firmware "
+            "locale. Affects the idle hint label immediately; save = remember after restart.",
+            pl, [this](const PropertyList& properties) -> ReturnValue {
+                std::string jazyk = properties["jazyk"].value<std::string>();
+                bool save = properties["save"].value<bool>();
+                bool changed = RobotLanguage::Instance().Set(jazyk, save);
+                if (changed) {
+                    auto* display = FaceDisplay();
+                    if (display != nullptr) {
+                        display->RefreshIdleLabel();
+                    }
+                }
+                if (!changed) {
+                    return "Language unchanged.";
+                }
+                std::string current = RobotLanguage::Instance().Get();
+                if (current.empty()) {
+                    return "Language cleared; firmware build locale is used.";
+                }
+                return "Conversation language set to " + current +
+                       (save ? " and saved." : " (not saved yet).");
             });
     }
 
@@ -1439,8 +1587,10 @@ public:
         RegisterFaceTools(mcp_server);
         RegisterWifiTools(mcp_server);
         RegisterColorTools(mcp_server);
+        RegisterLanguageTools(mcp_server);
         RegisterWakeTools(mcp_server);
         RegisterMotorTools(mcp_server);
+        RegisterMotorDetectTools(mcp_server);
         RegisterLimitTools(mcp_server);
 
         mcp_server.AddTool("self.drzobot.get_trims", "Get current servo trim settings.", PropertyList(),

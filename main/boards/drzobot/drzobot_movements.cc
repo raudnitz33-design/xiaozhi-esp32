@@ -121,6 +121,16 @@ void Drzobot::AttachServos() {
     }
 }
 
+bool Drzobot::HasPin(int pin) const {
+    if (pin < 0)
+        return false;
+    for (int i = 0; i < SERVO_COUNT; i++) {
+        if (servo_pins_[i] == pin)
+            return true;
+    }
+    return pin == neck_pin_;
+}
+
 void Drzobot::RelaxJoint(int joint) {
     for (int i = 0; i < SERVO_COUNT; i++) {
         if ((joint == -1 || joint == i) && servo_pins_[i] != -1) {

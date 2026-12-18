@@ -424,6 +424,18 @@ void McpServer::DoToolCall(McpRequestContext context, std::shared_ptr<McpTool> t
             } else if (argument.type() == kPropertyTypeString && cJSON_IsString(value)) {
                 validation = argument.set_value<std::string>(value->valuestring);
                 found = true;
+            } else if (argument.type() == kPropertyTypeString &&
+                       (cJSON_IsObject(value) || cJSON_IsArray(value))) {
+                // Callers (e.g. the web UI) may pass JSON objects/arrays for string
+                // arguments; hand them to the tool as serialized JSON text.
+                CJsonStringUniquePtr printed(cJSON_PrintUnformatted(value));
+                if (printed == nullptr) {
+                    ReplyError(context, -32602, "Invalid type for argument: " + argument.name(),
+                               response_sender);
+                    return;
+                }
+                validation = argument.set_value<std::string>(printed.get());
+                found = true;
             } else if (value != nullptr) {
                 ReplyError(context, -32602, "Invalid type for argument: " + argument.name(),
                            response_sender);

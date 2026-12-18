@@ -8,6 +8,8 @@
 #include <esp_timer.h>
 #include <esp_wifi.h>
 
+#include "robot_language.h"
+
 #include <cmath>
 #include <cstring>
 
@@ -373,13 +375,28 @@ void DrzobotEmojiDisplay::SetStatus(const char* status) {
         return;
     }
     if (klid) {
-        // when idle, hint how to address the robot; hint disappears after 10 s
-        lv_label_set_text(caption_, Lang::Strings::WAKE_HINT);
+        // when idle, hint how to address the robot; hint disappears after 10 s.
+        // Wording follows the runtime conversation language (from web UI),
+        // falling back to the build-locale string.
+        lv_label_set_text(caption_, RobotLanguage::Instance().WakeHint());
         lv_obj_remove_flag(caption_, LV_OBJ_FLAG_HIDDEN);
         hint_end_ms_ = NowMs() + 10000;
     } else if (hint_end_ms_ != 0) {
         lv_obj_add_flag(caption_, LV_OBJ_FLAG_HIDDEN);
         hint_end_ms_ = 0;
+    }
+}
+
+void DrzobotEmojiDisplay::RefreshIdleLabel() {
+    DisplayLockGuard lock(this);
+    if (caption_ == nullptr || status_icon_ != StatusIcon::kIdle) {
+        return;
+    }
+    bool hint_was_visible = hint_end_ms_ != 0 && NowMs() < hint_end_ms_;
+    lv_label_set_text(caption_, RobotLanguage::Instance().WakeHint());
+    lv_obj_remove_flag(caption_, LV_OBJ_FLAG_HIDDEN);
+    if (!hint_was_visible) {
+        hint_end_ms_ = NowMs() + 10000;
     }
 }
 

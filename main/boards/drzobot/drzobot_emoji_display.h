@@ -57,6 +57,12 @@ class DrzobotEmojiDisplay : public SpiLcdDisplay {
     // Set appearance immediately; save = write to NVS so it persists after restart
     void SetFaceStyle(const FaceStyle& style, bool save);
 
+    // Re-renders the idle wake-hint label with the current runtime conversation
+    // language. Shows the hint with a fresh 10 s window when the robot is idle,
+    // so a language change made from the web UI is immediately visible; does
+    // nothing while the robot is listening / speaking.
+    void RefreshIdleLabel();
+
     // Display colors: panel gamma curve (0 = 1.0, 1 = 1.8, 2 = 2.2 default, 3 = 2.5),
     // gamma table (0 = from panel, 1 and 2 = more saturated) and color saturation in %.
     struct ColorTuning {

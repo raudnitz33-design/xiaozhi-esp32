@@ -52,6 +52,8 @@ public:
     void DetachServos();
     // Turns one joint's servo off (no PWM = no force, no buzzing); SERVO_COUNT = neck, -1 = all.
     void RelaxJoint(int joint);
+    // True if any joint servo (or the neck) is attached to the given GPIO pin number.
+    bool HasPin(int pin) const;
     // Turns relaxed servos back on before the next movement.
     void WakeServos();
 
