@@ -74,6 +74,19 @@ bool ServerControlLink::IsConnected() const {
 // ---------------------------------------------------------------------------
 
 std::string ServerControlLink::BuildUrl() {
+    // Cloud (ADR-006): the OTA answer gives "wss://<domain>/xiaozhi/v1/". The control link
+    // lives next to it on the same domain, so swap only the path. TLS is chosen by
+    // WebSocket::Connect from the "wss" scheme. Plain ws:// keeps the proven LAN way below
+    // (server_ip from mDNS), which also survives a stale address in the OTA answer.
+    std::string ws_url = Settings("websocket", false).GetString("url");
+    const std::string rozhovor = "/xiaozhi/v1";
+    if (ws_url.rfind("wss://", 0) == 0) {
+        auto cesta = ws_url.find(rozhovor);
+        if (cesta != std::string::npos) {
+            return ws_url.substr(0, cesta) + "/xiaozhi/ovladani/";
+        }
+    }
+
     std::string host = Settings("drzobot", false).GetString("server_ip");
     if (host.empty()) {
         return {};
@@ -106,6 +119,15 @@ bool ServerControlLink::ConnectAndRun(std::shared_ptr<WebSocket> ws) {
 
     ws->SetHeader("Device-Id", SystemInfo::GetMacAddress().c_str());
     ws->SetHeader("Client-Id", Board::GetInstance().GetUuid().c_str());
+    // Same token as the conversation channel (websocket_protocol.cc). With pairing on,
+    // the server accepts the control link only with this robot's token.
+    std::string token = Settings("websocket", false).GetString("token");
+    if (!token.empty()) {
+        if (token.find(' ') == std::string::npos) {
+            token = "Bearer " + token;
+        }
+        ws->SetHeader("Authorization", token.c_str());
+    }
 
     // Weak reference for callbacks (safe against socket destruction)
     std::weak_ptr<WebSocket> weak_ws = ws;
@@ -181,7 +203,7 @@ bool ServerControlLink::ConnectAndRun(std::shared_ptr<WebSocket> ws) {
         socket_ = ws;
     }
     connected_.store(true, std::memory_order_release);
-    ESP_LOGI(TAG, "Connected to %s", url.c_str());
+    ESP_LOGI(TAG, "Connected to %s%s", url.c_str(), token.empty() ? "" : " (with token)");
 
     // --- Active loop: check connection every second, ping after 20 s, no pong for 45 s = dead ---
     TickType_t posledni_ping = xTaskGetTickCount();
@@ -225,9 +247,8 @@ void ServerControlLink::TaskLoop() {
     int backoff_s = 2;
 
     while (true) {
-        // Wait until we have the server IP
-        std::string host = Settings("drzobot", false).GetString("server_ip");
-        if (host.empty()) {
+        // Wait until we know where the server is (cloud wss:// URL or LAN server IP)
+        if (BuildUrl().empty()) {
             vTaskDelay(pdMS_TO_TICKS(5000));
             continue;
         }
